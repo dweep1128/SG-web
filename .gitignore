@@ -28,3 +28,6 @@ docs/busy-schema-report.md
 .env*
 # ...except the template (a later ".env*" would otherwise re-ignore it)
 !.env.example
+
+# BUSY-PC sync package build output (deploy/busy-pc/build.ps1)
+deploy/busy-pc/dist/

@@ -24,7 +24,8 @@ const authorized = (header = "") => {
   return given.length === want.length && timingSafeEqual(given, want);
 };
 
-// ponytail: one run at a time in this process; a second runner process would need a lock in the database.
+// One run at a time in this process; across processes on this machine runSync's lock file covers it.
+// A run past its deadline exits the whole process (status TIMEOUT): run this under a supervisor that restarts it.
 let running = null;
 
 const send = (res, code, body) => {
@@ -43,7 +44,8 @@ createServer(async (req, res) => {
   try {
     const run = await runSync(loadConfig([job, "--live"]));
     console.log(`[runner] ${job} ${run.status} changes=${run.changes} ${run.duration_ms}ms${run.error ? ` — ${run.error}` : ""}`);
-    send(res, run.status === "OK" ? 200 : 500, run);
+    // SKIPPED = a scheduled or manual run in another process holds the lock: same meaning as 409 below.
+    send(res, run.status === "OK" ? 200 : run.status === "SKIPPED" ? 409 : 500, run);
   } catch (err) {
     // runSync never throws; this is config (e.g. .env edited to something invalid) — still a JSON 500 for n8n.
     send(res, 500, { status: "CONFIG_ERROR", error: err.message, status_changed: true });

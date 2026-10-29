@@ -107,41 +107,51 @@ Do one at a time; after each, open the site and SK-image to check.
 
 ## 8. BUSY sync
 
-**It is not scheduled today.** The last run was 2026-09-22 (3 runs in total), so stock and prices on the site are
-frozen at that date. Set up the schedule on the machine that can reach BUSY:
+The sync reads BUSY's SQL Server with the read-only login `webapp_readonly` and writes the website database. It never
+writes to BUSY. It runs from Windows Task Scheduler:
 
-```bat
-:: Windows Task Scheduler, from an Administrator command prompt. Replace C:\SG-web with the repo folder.
-schtasks /Create /TN "SK sync stock" /SC MINUTE /MO 15 /ST 09:00 /TR "cmd /c cd /d C:\SG-web && npm run sync:stock -- --live >> local-data\sync.log 2>&1"
-schtasks /Create /TN "SK sync items" /SC MINUTE /MO 30 /ST 09:07 /TR "cmd /c cd /d C:\SG-web && npm run sync:items -- --live >> local-data\sync.log 2>&1"
-schtasks /Create /TN "SK sync full"  /SC DAILY       /ST 20:30 /TR "cmd /c cd /d C:\SG-web && npm run sync:full -- --live >> local-data\sync.log 2>&1"
-```
+| Task | When | Command |
+|---|---|---|
+| `<prefix>-delta` | every 1 min | `node scripts/busy-sync/index.mjs delta --live`: stock + items whose price/details changed |
+| `<prefix>-full` | 10:30 and 19:30 | `node scripts/busy-sync/index.mjs full --live`: re-reads every item |
 
-- `stock` = quantities (every 15 min). `items` = names/prices/new items, only changed ones (every 30 min).
-  `full` = re-reads every item (daily). Start times are staggered so runs don't overlap.
-- **BUSY must be open with the company loaded** for any run to work (the Web Service lives inside the BUSY app). Schedule
-  `full` while the shop PC is on — not at 2 a.m. if BUSY is closed at night.
-- Set `HEALTHCHECK_URL` to a Healthchecks.io check (period 30 min, grace 30 min) to get an email when syncs stop.
+- **Where:** **for now** on the developer laptop (`D:\SG-web`, tasks `SKT-sync-TEMP-*`, only while logged on, reaching BUSY
+  over Tailscale). **Target:** the BUSY PC itself (tasks `SKT-sync-*`, run whether logged on or not, BUSY at
+  127.0.0.1). Step-by-step: [deploy/busy-pc/README.md](deploy/busy-pc/README.md). Remove the laptop tasks **before**
+  registering on the BUSY PC: the overlap lock only works within one machine.
+- **Register / remove:** `deploy/busy-pc/register-tasks.ps1` (see its header).
+  Remove: `Get-ScheduledTask -TaskName "SKT-sync-TEMP-*" | Unregister-ScheduledTask -Confirm:$false`.
+- **Safety:** one run at a time (Task Scheduler skips a start while one is running, plus a lock file in `local-data/`
+  that a full waits up to 60 s on). A run past 4 min records `TIMEOUT` and exits; Task Scheduler kills anything past 5 min.
+  Supabase calls give up after 20 s.
+- **BUSY doesn't need to be open.** The sync talks to SQL Server, which runs as a Windows service. The PC just has to be on.
+- Optional alerts: set `HEALTHCHECK_URL` to a Healthchecks.io check (period 1 min, grace 15 min, schedule = shop hours).
+  The n8n setup in NOTES.md (`server.mjs` + `n8n/busy-sync-workflow.json`) is an alternative to Task Scheduler. Never run both.
 
-**Is it working?** SK-image home shows "BUSY stock & prices: updated N minutes ago" (after running
-`supabase/handover-audit.sql`), with a "Sync is late" badge past 2 hours. Details: Supabase → Table editor →
-`sync_runs`, newest first. Product pages also show "Updated … ago" under Stock.
+**Is it working?** `https://<site>/api/sync-status` → `"status":"OK"`, `last_success_at` under a few minutes old.
+The SK-image home shows the sync line ("Sync is late" past 10 min). The public site shows "· data may be out of date"
+past 15 min. History: Supabase → `sync_runs` (every full, and a delta only when it changed data or its status changed).
 
-**If a run fails** (`status` in `sync_runs`). A failed run never writes partial data; the site keeps showing the last good data.
+**If a run fails** (`last_status` in `/api/sync-status`, details in `sync_runs.error`). Any failure before the save
+writes nothing, and the site keeps showing the last good data. The next run retries on its own.
 
 | Status | Meaning | Fix |
 |---|---|---|
-| `BUSY_CLOSED` | BUSY is running but no company is open | Open S.K. TRADERS in BUSY |
-| `BUSY_UNREACHABLE` | Can't reach BUSY (PC off, network, Tailscale down) | Turn on the PC / check network; next run retries |
-| `WRONG_DATABASE` | BUSY has a different company open | Open S.K. TRADERS (Comp0003) |
-| `NEW_FY_DETECTED` | BUSY moved to a new financial year | Update `BUSY_EXPECTED_DB` to the new DB name (e.g. `…_db12027`), run `npm run sync:full -- --dry-run`, check `local-data`, then `--live` |
+| `BUSY_UNREACHABLE` | Can't reach SQL Server (PC off/asleep, Tailscale down on either side) | Turn on the PC / check network |
+| `BUSY_LOGIN_FAILED` | `webapp_readonly` login refused | Check the password in `.env`, and that the login is enabled in SQL Server |
+| `WRONG_DATABASE` | `.env` names a database that isn't S.K. TRADERS (Comp0003) or doesn't exist | Fix `BUSY_SQL_DATABASE` / `BUSY_EXPECTED_DB` |
+| `NEW_FY_DETECTED` | BUSY moved to a new financial year | Set both DB names to the new one (e.g. `…_db12027`), run `npm run sync:full -- --dry-run`, check `local-data`, then let the tasks run |
 | `SCHEMA_CHANGED` | BUSY update changed its tables | Developer: compare `local-data/busy-schema-observed.json`, re-verify `scripts/busy-sync/mapping.mjs`, then update the baseline. Don't bypass |
-| `SANITY_FAILED` | Pull looked wrong (active items fell > 10%, many zero prices) | Check BUSY data; if the change is real, run once with a developer |
+| `SANITY_FAILED` | Item pull looked wrong (active items fell > 10%, zero prices jumped) | Check BUSY data; if the change is real, run once with a developer |
+| `STOCK_GUARD_TRIPPED` | Items with stock fell > 20% in one run (likely a bad read) | Check stock in BUSY; if the drop is real, a developer runs one sync with the guard reviewed |
+| `TIMEOUT` | A run took over 4 min | Usually network; if repeated, developer |
+| `SKIPPED` | Another sync run held the lock for over 60 s | Normal now and then; not recorded as a failure |
 | `PARSE_FAILED` / `BUSY_QUERY_FAILED` | Odd response from BUSY | Usually transient; if repeated, developer |
 | `CONFIG_ERROR` | Missing/wrong `.env` value | Read the error text; fix `.env` |
+| `ERROR` | Supabase error (down, timeout, key) | Usually transient; check the key if it repeats |
 
-**If BUSY changes** (upgrade, new company, new PC): update `BUSY_HOST`/`BUSY_PORT`/`BUSY_EXPECTED_DB`, run
-`npm run sync:check` (offline self-test), then a `--dry-run`, then `--live`.
+**If BUSY changes** (upgrade, new company, new PC): update `BUSY_SQL_SERVER`/`BUSY_SQL_DATABASE`/`BUSY_EXPECTED_DB`,
+run `npm run sync:check` (offline self-test), then a `--dry-run`, then `--live`.
 
 ## 9. Everyday checks
 

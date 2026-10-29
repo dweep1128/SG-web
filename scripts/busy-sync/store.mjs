@@ -8,6 +8,13 @@ import { join } from "node:path";
 
 const UPSERT_CHUNK = 500;
 const READ_PAGE = 1000; // PostgREST default max rows per request
+const SUPABASE_TIMEOUT_MS = 20_000;
+
+// Every Supabase call gives up after SUPABASE_TIMEOUT_MS, so a stalled connection fails the run instead of hanging it.
+function fetchWithTimeout(input, init = {}) {
+  const timeout = AbortSignal.timeout(SUPABASE_TIMEOUT_MS);
+  return fetch(input, { ...init, signal: init.signal ? AbortSignal.any([init.signal, timeout]) : timeout });
+}
 // Columns the sync needs back from the last run to plan the next one (stamps, sanity baselines, counts).
 const STATE_COLUMNS =
   "busy_code, busy_name, busy_stamp, busy_group_code, busy_group_name, sale_price, price_visible, is_active, busy_blocked, busy_deactivated, missing_from_busy, exclude_from_catalog, stock_qty, stock_visible";
@@ -90,7 +97,7 @@ export function createLocalStore(dir) {
 export async function createSupabaseStore({ supabaseUrl, serviceKey }) {
   // Imported lazily so a dry-run never even loads the Supabase client.
   const { createClient } = await import("@supabase/supabase-js");
-  const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: fetchWithTimeout } });
   const check = (what, { error }) => {
     if (error) throw new Error(`Supabase ${what}: ${error.message}`);
   };

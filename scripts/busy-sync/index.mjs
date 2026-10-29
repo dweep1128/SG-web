@@ -7,11 +7,13 @@
 //   items / stock = the older partial jobs, kept for manual use.
 // In production n8n calls these through scripts/busy-sync/server.mjs.
 //
-// Every run: company check → schema fingerprint → pull + strict parse → diff → sanity → company check again → save → run record.
+// Every run: lock → company check → schema fingerprint → pull + strict parse → diff → sanity → company check again → save → run record.
 // Any failure before "save" discards the whole pull; nothing partial is written. Rows are upserted, never deleted.
+// One run at a time across processes (lock file in SYNC_DATA_DIR); a run past RUN_DEADLINE_MS records TIMEOUT and exits.
 import { readFileSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { classifyBusyError, createBusyReader, SyncError } from "./busy.mjs";
 import { connectBusySql } from "./sql.mjs";
@@ -28,6 +30,12 @@ const FLOAT_TOLERANCE = 1e-9;
 const STOCK_HIGH_QTY = 1000;
 const TOP_GROUPS = 15;
 const HEALTHCHECK_TIMEOUT_MS = 10_000;
+const STOCK_POSITIVE_DROP_LIMIT = 0.2;
+const RUN_DEADLINE_MS = 4 * 60_000; // under Task Scheduler's 5 min hard stop, so the run still records why it ended
+const LOCK_FILE = "sync.lock";
+const LOCK_STALE_MS = 10 * 60_000; // > RUN_DEADLINE_MS: an older lock belongs to a run that died without cleaning up
+const LOCK_WAIT_MS = 60_000; // a full at 10:30 waits out the ~2 s delta it collides with instead of being skipped
+const LOCK_RETRY_MS = 2_000;
 
 export const searchName = (name) => name.toLowerCase().replace(/\s+/g, " ").trim();
 
@@ -195,6 +203,40 @@ export function checkSanity(items, lastOk) {
   }
 }
 
+/** Stock that suddenly empties the shelves is a bad read (restore, FY rollover, Tran2 hiccup), not a day of sales. */
+export function checkStockGuard(state, rows) {
+  const stocked = (list) => list.filter((r) => Number(r.stock_qty) > 0).length;
+  const before = stocked(state);
+  const after = stocked(rows);
+  if (before > 0 && after < before * (1 - STOCK_POSITIVE_DROP_LIMIT)) {
+    throw new SyncError("STOCK_GUARD_TRIPPED", `Items with stock fell from ${before} to ${after} in one run (limit ${STOCK_POSITIVE_DROP_LIMIT * 100}% drop).`);
+  }
+}
+
+/**
+ * One sync at a time across processes (scheduled delta + full, the n8n runner, a manual run). Waits up to `waitMs` for
+ * the current holder; returns the lock path, or null if it is still held. A lock older than `staleMs` is taken over.
+ */
+export async function acquireLock(dir, { waitMs = LOCK_WAIT_MS, staleMs = LOCK_STALE_MS } = {}) {
+  const path = join(dir, LOCK_FILE);
+  await mkdir(dir, { recursive: true });
+  const giveUpAt = Date.now() + waitMs;
+  for (;;) {
+    try {
+      await writeFile(path, `${process.pid} ${new Date().toISOString()}\n`, { flag: "wx" });
+      return path;
+    } catch (err) {
+      if (err.code !== "EEXIST") throw err;
+    }
+    const mtime = await stat(path).then((s) => s.mtimeMs, () => null);
+    if (mtime === null) continue; // released between the two calls
+    // ponytail: two runs finding the same dead lock in the same instant could both take it; moot at one run a minute.
+    if (Date.now() - mtime > staleMs) await rm(path, { force: true });
+    else if (Date.now() >= giveUpAt) return null;
+    else await sleep(LOCK_RETRY_MS);
+  }
+}
+
 async function writeJson(path, value) {
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, JSON.stringify(value, null, 2) + "\n");
@@ -219,10 +261,24 @@ export function loadDotEnv() {
 }
 
 /**
- * One sync run. Never throws: the outcome is the returned run record (status "OK" or an error status).
+ * One sync run. Never throws (unless SYNC_DATA_DIR can't be written): the outcome is the returned run record
+ * (status "OK", "SKIPPED" when another run holds the lock, or an error status).
  * `connect` opens the BUSY connection (read-only SQL login by default).
  */
-export async function runSync(cfg, { connect = connectBusySql } = {}) {
+export async function runSync(cfg, deps) {
+  const lock = await acquireLock(cfg.dataDir);
+  if (!lock) {
+    console.log("[sync] another sync run still holds the lock; skipped");
+    return { job: cfg.job, status: "SKIPPED", dry_run: cfg.dryRun, error: "another sync run is still going" };
+  }
+  try {
+    return await syncOnce(cfg, deps, lock);
+  } finally {
+    await rm(lock, { force: true });
+  }
+}
+
+async function syncOnce(cfg, { connect = connectBusySql } = {}, lock) {
   const startedAt = new Date();
   const localStore = createLocalStore(cfg.dataDir);
   const phasesMs = {};
@@ -240,6 +296,16 @@ export async function runSync(cfg, { connect = connectBusySql } = {}) {
   let conn = null;
   let busy = null;
   console.log(`[sync] ${cfg.job} ${cfg.dryRun ? "DRY-RUN (local files only)" : "LIVE"} — PRICE_VERIFIED=${cfg.priceVerified} STOCK_VERIFIED=${cfg.stockVerified}`);
+
+  // A run stuck past the deadline (a hang no timeout caught) records TIMEOUT, frees the lock and exits the process,
+  // so the next scheduled run starts clean. Under the n8n runner the supervisor restarts it.
+  const deadline = setTimeout(async () => {
+    Object.assign(run, { status: "TIMEOUT", error: `Run exceeded ${RUN_DEADLINE_MS / 60_000} min.`, finished_at: new Date().toISOString(), duration_ms: Date.now() - startedAt });
+    console.error(`\n*** SYNC FAILED: TIMEOUT ${run.error}\n`);
+    await (store ?? localStore).recordRun(run).catch(() => localStore.recordRun(run)).catch(() => {});
+    await rm(lock, { force: true });
+    process.exit(1);
+  }, RUN_DEADLINE_MS);
 
   try {
     if (!cfg.expectedDb) throw new SyncError("CONFIG_ERROR", "BUSY_EXPECTED_DB is not set.");
@@ -294,6 +360,7 @@ export async function runSync(cfg, { connect = connectBusySql } = {}) {
     if (cfg.job !== "items") {
       await phase("stock", async () => {
         const rows = await busy.pullStock();
+        checkStockGuard(state, rows);
         const changed = diffStock(state, rows, cfg.stockVerified, cfg.job !== "delta");
         toSave.stock = { rows: changed, synced_at: new Date().toISOString(), visible: cfg.stockVerified };
         run.counts.stock = { ...summarizeStock(rows), changed: changed.length };
@@ -313,6 +380,7 @@ export async function runSync(cfg, { connect = connectBusySql } = {}) {
   } finally {
     await conn?.close().catch(() => {});
   }
+  clearTimeout(deadline);
 
   const finishedAt = new Date();
   Object.assign(run, {
@@ -345,7 +413,7 @@ async function main() {
   }
   const run = await runSync(cfg);
   console.log(JSON.stringify(run, null, 2));
-  if (run.status !== "OK") {
+  if (run.status !== "OK" && run.status !== "SKIPPED") {
     console.error(`\n*** SYNC FAILED: ${run.status} ${run.error ?? ""}\n`);
     process.exitCode = 1;
   }

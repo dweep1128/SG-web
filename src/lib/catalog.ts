@@ -12,6 +12,8 @@ import { SUPABASE_KEY, SUPABASE_URL } from "./supabase";
 
 // PostgREST caps responses at 1000 rows; page until a short page comes back so nothing is silently dropped.
 const RPC_PAGE_SIZE = 1000;
+// A slow Supabase fails fast and the page falls back to the last good catalog instead of hanging.
+const SUPABASE_TIMEOUT_MS = 8_000;
 // Explicit list: a column added to the view later never reaches the site by accident.
 const CATALOG_COLUMNS =
   "source, product_key, name, sku, category, hsn_code, unit_name, gst_pct, price, stock_status, stock_synced_at, description, display_name, source_name, primary_image_url";
@@ -43,7 +45,12 @@ function toPart(row: CatalogRow): Part {
 
 function anonSupabase() {
   if (!SUPABASE_URL || !SUPABASE_KEY) throw new Error("Supabase env missing: NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY");
-  return createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false } });
+  return createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false }, global: { fetch: fetchWithTimeout } });
+}
+
+function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+  const timeout = AbortSignal.timeout(SUPABASE_TIMEOUT_MS);
+  return fetch(input, { ...init, signal: init.signal ? AbortSignal.any([init.signal, timeout]) : timeout });
 }
 
 async function fetchAllRows(): Promise<CatalogRow[]> {
@@ -96,13 +103,26 @@ const getCachedParts = unstable_cache(
   { revalidate: CATALOG_REVALIDATE_SECONDS, tags: ["catalog"] },
 );
 
+// Last catalog this server instance served, and its version. The live sync moves the version (= the cache key) every
+// minute something changes, so each change needs a fresh fetch; a Supabase blip at that moment serves this instead
+// of an error page. A cold instance has nothing yet and still throws.
+let lastGood: { version: string; parts: Part[] } | null = null;
+
 // A catalog outage (or missing env) during `next build` must not fail the deploy: connection() opts the
-// calling route out of static prerendering, so it renders at request time instead. At runtime the error
-// propagates to the route's error boundary as usual. Failures are never cached (unstable_cache skips throws).
+// calling route out of static prerendering, so it renders at request time instead. At runtime, with no last good
+// list, the error propagates to the route's error boundary. Failures are never cached (unstable_cache skips throws).
 export async function getParts(): Promise<Part[]> {
   try {
-    return await getCachedParts((await getSyncStatus())?.lastChangeAt ?? "none");
+    // Status unavailable → stay on the last known version (a warm cache entry) rather than a cold "none" key.
+    const version = (await getSyncStatus())?.lastChangeAt ?? lastGood?.version ?? "none";
+    const parts = await getCachedParts(version);
+    lastGood = { version, parts };
+    return parts;
   } catch (error) {
+    if (lastGood) {
+      console.warn(`[catalog] fetch failed, serving last good catalog (${lastGood.version}): ${(error as Error).message}`);
+      return lastGood.parts;
+    }
     if (process.env.NEXT_PHASE === "phase-production-build") {
       console.warn(`[catalog] unavailable at build time, deferring to request time: ${(error as Error).message}`);
       await connection();
@@ -116,14 +136,20 @@ export async function getPart(code: string): Promise<Part | null> {
 }
 
 // Full gallery for the detail page: cover first, then staff order. Detail pages are ISR, so this rides the page cache.
+// On error: [] (the page falls back to the primary image from the catalog) rather than failing the whole page.
 export async function getPartPhotos(part: Pick<Part, "source" | "key">): Promise<string[]> {
-  const { data, error } = await anonSupabase()
-    .from("product_media")
-    .select("url")
-    .eq("source", part.source)
-    .eq("product_key", part.key)
-    .order("is_primary", { ascending: false })
-    .order("sort_order");
-  if (error) throw new Error(`product_media: ${error.message}`);
-  return (data ?? []).map((r) => r.url as string);
+  try {
+    const { data, error } = await anonSupabase()
+      .from("product_media")
+      .select("url")
+      .eq("source", part.source)
+      .eq("product_key", part.key)
+      .order("is_primary", { ascending: false })
+      .order("sort_order");
+    if (error) throw new Error(error.message);
+    return (data ?? []).map((r) => r.url as string);
+  } catch (error) {
+    console.warn(`[catalog] product_media unavailable for ${part.source}/${part.key}: ${(error as Error).message}`);
+    return [];
+  }
 }

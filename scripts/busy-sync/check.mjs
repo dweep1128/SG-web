@@ -2,14 +2,14 @@
 // Run: node scripts/busy-sync/check.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { rm } from "node:fs/promises";
+import { rm, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import { assertReadOnly } from "../busy-query.mjs";
 import {
   buildItemsQuery, classifyBusyError, createBusyReader, isSameCompanyOtherYear, ITEM_BATCH_SIZE, ITEM_CODES_QUERY, newerYears, STOCK_QUERY, validateRows,
 } from "./busy.mjs";
 import {
-  assertServerSideKey, checkSanity, diffStock, exclusionWarnings, loadConfig, parseExclusions, planItems, searchName, summarizeItems, summarizeStock, toItemRow,
+  acquireLock, assertServerSideKey, checkSanity, checkStockGuard, diffStock, exclusionWarnings, loadConfig, parseExclusions, planItems, searchName, summarizeItems, summarizeStock, toItemRow,
 } from "./index.mjs";
 import { COST_COLUMN_PATTERN, ITEM_FIELDS, STOCK_FIELDS } from "./mapping.mjs";
 import { createLocalStore, mergeState } from "./store.mjs";
@@ -95,6 +95,16 @@ assert.deepEqual(diffStock(stockState, pulled, true, false).map((r) => r.busy_co
 assert.deepEqual(diffStock(stockState, pulled, false, false).map((r) => r.busy_code), [1, 2, 3, 4]); // visibility flipped
 assert.equal(diffStock(stockState, pulled, true, true).length, 4);
 
+// --- stock guard: refused when items with stock drop by more than 20% in one run ---
+const stocked = Array.from({ length: 10 }, (_, i) => ({ busy_code: i, stock_qty: 5 }));
+const emptied = (n, qty = 0) => stocked.map((r) => ({ ...r, stock_qty: r.busy_code < n ? qty : 5 }));
+assert.equal(status(() => checkStockGuard(stocked, emptied(2))), "no error"); // exactly 20%
+assert.equal(status(() => checkStockGuard(stocked, emptied(3))), "STOCK_GUARD_TRIPPED");
+assert.equal(status(() => checkStockGuard(stocked, emptied(3, -2))), "STOCK_GUARD_TRIPPED"); // negative counts as empty
+assert.equal(status(() => checkStockGuard(stocked.map((r) => ({ ...r, stock_qty: "5" })), emptied(3))), "STOCK_GUARD_TRIPPED"); // numeric as string
+assert.equal(status(() => checkStockGuard(stocked.map((r) => ({ ...r, stock_qty: null })), emptied(10))), "no error"); // never synced
+assert.equal(status(() => checkStockGuard(emptied(10), stocked)), "no error"); // restocking is fine
+
 // --- catalog exclusions ---
 const realList = parseExclusions(JSON.parse(readFileSync(join(import.meta.dirname, "catalog-exclusions.json"), "utf8")));
 assert.ok(realList.size > 0);
@@ -169,5 +179,17 @@ assert.equal(await store.recordRun({ status: "OK", counts: { items: { present_in
 assert.equal(await store.recordRun({ status: "SANITY_FAILED", counts: { items: { present_in_busy: 10, price_zero_or_missing: 9 } } }), "OK");
 assert.equal(await store.recordRun({ status: "OK", counts: { stock: { rows: 10 } } }), "SANITY_FAILED");
 assert.deepEqual(await store.loadLastSuccessfulItemCounts(), { present_in_busy: 10, price_zero_or_missing: 1 });
+
+// --- lock: one run at a time across processes; a lock past the stale limit is taken over ---
+const lockDir = join(dir, "lock");
+const held = await acquireLock(lockDir);
+assert.ok(held);
+assert.equal(await acquireLock(lockDir, { waitMs: 0 }), null);
+const old = new Date(Date.now() - 11 * 60_000);
+await utimes(held, old, old);
+assert.equal(await acquireLock(lockDir, { waitMs: 0 }), held); // dead run's lock
+await rm(held);
+assert.equal(await acquireLock(lockDir, { waitMs: 0 }), held); // released → free again
+await rm(held);
 
 console.log("busy-sync checks passed");
