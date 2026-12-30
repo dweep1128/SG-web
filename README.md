@@ -32,13 +32,14 @@ staff) · [AUDIT.md](AUDIT.md) (security/quality audit and open items) · [PROGR
  │ sk-image/…   │── f_auto,q_auto,w_… ►│  storefront + portal  │
  └──────────────┘   images to browser  └──────────┬───────────┘
                                                   ▼
-                                   Shopper browser ── quote ──► WhatsApp (wa.me link, nothing stored)
+                                   Shopper browser ── order ──► web_orders + WhatsApp (link to the PDF)
 ```
 
 - **Storefront** reads only `public.catalog_view` with the publishable key (`src/lib/catalog.ts`), cached 5 minutes;
   SK-image writes refresh it immediately. BUSY parts live at `/parts/1291`, manual products at `/parts/m<id>`.
-- **Quotes** are never stored on a server: the list lives in the shopper's browser (localStorage) and is sent as a
-  WhatsApp message.
+- **Orders**: the cart lives in the shopper's browser. "Send order on WhatsApp" saves it as a row in `web_orders` (priced by
+  the database, not the browser) and opens WhatsApp with a link to the quotation PDF, `/q/<token>/quotation`. Staff work
+  through orders at `/sk-image/orders`. If saving fails, WhatsApp still opens with the list as text. See HANDOVER §10.
 - **BUSY sync** runs on a machine that can reach BUSY (not on Vercel). It only reads BUSY and only upserts Supabase.
 - **SK-image** is Supabase email/password login, gated by `src/middleware.ts`. Photos go browser → Cloudinary directly
   (signed by `/api/sk-image/sign`); the API secret never leaves the server.

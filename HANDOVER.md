@@ -59,7 +59,8 @@ Run order. ✅ = already applied on the live project (checked 2026-09-28).
 3. ✅ `supabase/busy-catalog-list.sql` — `public_catalog_list()`
 4. ✅ `supabase/sk-image.sql` — `products_manual`, `product_media`, `catalog_view`
 5. ⬜ **`supabase/handover-audit.sql`** — photo-folder safety check + `sync_health()` (shows sync status in SK-image)
-6. ⛔ `supabase/photo-identification.sql` — legacy, not used by the site; do **not** run
+6. ⬜ **`supabase/web-orders.sql`** — orders, quotations, payment confirmation (§10). Run after `stock-status-only.sql`
+7. ⛔ `supabase/photo-identification.sql` — legacy, not used by the site; do **not** run
 
 ## 4. SK-image staff users
 
@@ -158,3 +159,22 @@ run `npm run sync:check` (offline self-test), then a `--dry-run`, then `--live`.
 - Weekly: SK-image home sync line is green; Vercel → Deployments has no failed production builds.
 - Monthly: Cloudinary → Dashboard credit usage; Supabase → Usage.
 - After any BUSY update: watch the next sync run.
+
+## 10. Orders: quotation → payment → invoice
+
+| Step | Who | What happens |
+|---|---|---|
+| 1. Order | Customer | Sends the cart from `/quote`. It is saved as `WEB-1001`, `WEB-1002` … and WhatsApp opens with the quotation PDF link |
+| 2. Check | Staff or owner | `/sk-image/orders`: search the phone number, change prices / freight / party details, resend the quotation. The same link always shows the latest version |
+| 3. Payment | **Owner only** | "Confirm payment received". The order locks and joins the BUSY queue (`busy_status = 'pending'`) |
+| 4. Bill | Staff or owner | Until BUSY is connected: make the sale in BUSY (that takes the stock out), then enter its invoice number in the order |
+| 5. Invoice | Staff or owner | "Send invoice on WhatsApp" opens the customer's chat with the invoice PDF link |
+
+- **Install:** run `supabase/web-orders.sql`, then deploy. No new environment variables. Until the SQL has run, the cart
+  works as before (plain WhatsApp text) and the Orders page shows an error.
+- **Phone number:** it is what the customer types on the form. A wa.me link can't tell the website who sent the message.
+- **Printed details** (name, GSTIN, address, phone) are in `src/lib/seller.ts`.
+- **BUSY connection (not built yet):** it takes orders with `status = 'paid'` and `busy_status = 'pending'`, sets `posting`, creates
+  a **Sales** voucher (a Sales Order does not reduce stock), then saves the invoice number and `posted`. It must skip
+  `manual`: staff already billed those. Match items by `busy_name`, not by item code: codes belong to one BUSY company.
+- **Checks:** `npm run check:quotation` compares the PDF maths with BUSY's own quotation 1176.

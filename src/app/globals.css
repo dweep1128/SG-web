@@ -459,12 +459,16 @@ select.input { appearance: none; padding-right: 36px; background: var(--surface)
 .quote-line__actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .quote__summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 4px; }
 .quote__subtotal { color: var(--muted); font-size: 0.9rem; flex-basis: 100%; order: 3; }
+.quote__side { display: grid; gap: 16px; }
+.quote__sent { scroll-margin-top: calc(var(--header-h) + 16px); display: grid; gap: 10px; padding: 18px; border-color: var(--brand); background: var(--brand-tint); }
+.quote__sent-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.quote__error { color: var(--danger); font-weight: 600; }
 .quote__form { display: grid; gap: 14px; padding: 18px; align-content: start; }
 .quote__form-title { font-size: 1.6rem; }
 @media (min-width: 640px) { .quote-line { grid-template-columns: 1fr auto; align-items: center; } }
 @media (min-width: 1000px) {
   .quote { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); align-items: start; }
-  .quote__form { position: sticky; top: calc(var(--header-h) + 16px); }
+  .quote__side { position: sticky; top: calc(var(--header-h) + 16px); }
 }
 
 /* ═══ WhatsApp strip ═══════════════════════════════════════════════════ */

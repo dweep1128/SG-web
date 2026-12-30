@@ -87,6 +87,19 @@ BUSY products can't be edited or deleted here — change them in BUSY. You can o
 
 ---
 
+## Orders
+1. Tap **Orders** at the top. New website orders appear by themselves.
+2. Search by the customer's **phone number** (the last 4 digits are enough), name or quotation number, and tap the order.
+3. Check the items. Change quantity, price or **freight** if needed and tap **Save changes**.
+4. **Send quotation on WhatsApp** opens the customer's chat with the new quotation. Press send there.
+5. When the money has arrived, the **owner** taps **Confirm payment received**. After this the order can't be edited.
+6. Make the sale in BUSY, then type its **invoice number** in the order and tap **Create invoice**.
+7. **Send invoice on WhatsApp** opens the customer's chat with the invoice. Press send there.
+
+Confirmed the wrong order? The owner can tap **Undo confirmation** until the invoice number is entered.
+
+---
+
 ## Problems?
 - **Wrong email or password** — check with your manager; they can reset it.
 - **Upload keeps failing** — check your internet; failed photos retry by themselves when the connection is back.

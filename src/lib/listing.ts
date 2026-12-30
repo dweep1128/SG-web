@@ -48,6 +48,13 @@ export function paginate<T>(items: T[], page: number) {
   return { items: items.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE), page: current, pageCount, total: items.length };
 }
 
+// For ilike filters. PostgREST or() syntax breaks on , ( ) and LIKE treats % _ as wildcards: drop them. Words are joined
+// with %, so "charger 60v" still finds BUSY's "CHARGER  60V" (double space).
+export function likePattern(q: string): string | null {
+  const words = q.replace(/[%_*,()\\"':.]/g, " ").split(/\s+/).filter(Boolean);
+  return words.length ? `%${words.join("%")}%` : null;
+}
+
 // Build a URL that keeps every other filter. Defaults are dropped so shared links stay short.
 export function filterHref(path: string, current: Record<string, string | undefined>, patch: Record<string, string | undefined>): string {
   const merged = { ...current, ...patch };

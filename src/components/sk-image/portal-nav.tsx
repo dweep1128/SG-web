@@ -10,6 +10,7 @@ export function PortalNav({ role }: { role: Role | null }) {
   const pathname = usePathname();
   const router = useRouter();
   const addActive = pathname.startsWith("/sk-image/add");
+  const ordersActive = pathname.startsWith("/sk-image/orders");
 
   async function logout() {
     await browserSupabase().auth.signOut();
@@ -25,7 +26,8 @@ export function PortalNav({ role }: { role: Role | null }) {
           <span className="brand__name">SK-image{role && <span className="sk-nav__role"> · {role}</span>}</span>
         </Link>
         <nav className="sk-nav__links" aria-label="SK-image">
-          <Link href="/sk-image" className="sk-nav__link" aria-current={!addActive ? "page" : undefined}>Products</Link>
+          <Link href="/sk-image" className="sk-nav__link" aria-current={!addActive && !ordersActive ? "page" : undefined}>Products</Link>
+          <Link href="/sk-image/orders" className="sk-nav__link" aria-current={ordersActive ? "page" : undefined}>Orders</Link>
           <Link href="/sk-image/add" className="sk-nav__link" aria-current={addActive ? "page" : undefined}>Add Product</Link>
           <button type="button" className="sk-nav__link" onClick={logout}>Logout</button>
         </nav>

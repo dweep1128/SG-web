@@ -5,7 +5,7 @@ import { SearchInput } from "@/components/sk-image/search-input";
 import { DisplayNameInput } from "@/components/sk-image/display-name-input";
 import { SyncHealth } from "@/components/sk-image/sync-health";
 import { Badge, CodeTag, EmptyState } from "@/components/ui";
-import { filterHref, type SearchParams } from "@/lib/listing";
+import { filterHref, likePattern, type SearchParams } from "@/lib/listing";
 import { photosHref, SOURCE_LABEL, type Source } from "@/lib/sk-image";
 import { PAGE_SIZE } from "@/lib/site";
 import { serverSupabase } from "@/lib/supabase-server";
@@ -22,13 +22,6 @@ type Row = { source: Source; product_key: string; name: string; source_name: str
 
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 const pick = (sp: SearchParams, key: Key) => FILTERS[key].find((f) => f.value === first(sp[key]))?.value ?? "all";
-
-// PostgREST or() syntax breaks on , ( ) and LIKE treats % _ as wildcards: drop them. Words are joined with %, so
-// "charger 60v" still finds BUSY's "CHARGER  60V" (double space).
-function likePattern(q: string): string | null {
-  const words = q.replace(/[%_*,()\\"':.]/g, " ").split(/\s+/).filter(Boolean);
-  return words.length ? `%${words.join("%")}%` : null;
-}
 
 export default async function ProductsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const sp = await searchParams;
