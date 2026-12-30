@@ -3,7 +3,7 @@ import { STALE_AFTER_MINUTES } from "@/lib/site";
 import { serverSupabase } from "@/lib/supabase-server";
 import { Badge } from "../ui";
 
-// Past this, check the "BUSY sync" workflow on GitHub → Actions. Same limit as the public site's out-of-date note.
+// Past this, the owner can check it on /sk-image/sync. Same limit as the public site's out-of-date note.
 const STALE_MS = STALE_AFTER_MINUTES * 60 * 1000;
 
 type Row = { last_ok_at: string | null; last_run_at: string | null; last_status: string | null; last_error: string | null; consecutive_failures: number; catalog_items: number };

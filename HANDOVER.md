@@ -107,32 +107,31 @@ Do one at a time; after each, open the site and SK-image to check.
 
 ## 8. BUSY sync
 
-**The live site syncs from BUSY company 001 (SK TRADERS, BUSY Cloud)** through the Bharat Busy Care API, on GitHub
-Actions (workflow **BUSY sync**, `.github/workflows/busy-sync.yml`). No laptop has to be on. It never writes to BUSY.
+**The live site syncs from BUSY company 001 (SK TRADERS, BUSY Cloud)** through the Bharat Busy Care API. It runs on
+Vercel, so no laptop has to be on. It never writes to BUSY. (Until the switch below is done, nothing syncs.)
 
-**Settings:** GitHub → repo → Settings → Secrets and variables → Actions.
+**Settings:** Vercel → project `sg-web` → Settings → Environment Variables (Production). Redeploy after a change.
 
-| Kind | Name | Value |
-|---|---|---|
-| Secret | `BUSYCARE_KEY_ID`, `BUSYCARE_SECRET` | From Bharat Busy Care |
-| Secret | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Settings → API |
-| Variable | `BUSYCARE_COMPANY` | 001's code. Only if the key can open more than one company |
-| Variable | `PRICE_VERIFIED` | `true` shows BUSY prices. Set it after comparing a few prices with the BUSY screen |
-| Variable | `BUSY_SYNC_ON` | `true` starts the 15-minute schedule. Set it after the switch below |
+| Name | Value |
+|---|---|
+| `BUSYCARE_KEY_ID`, `BUSYCARE_SECRET` | From Bharat Busy Care |
+| `BUSYCARE_COMPANY` | 001's code. Only if the key can open more than one company; the test tells you |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Settings → API Keys. Server only, never `NEXT_PUBLIC_` |
 
-**Moving the site from 003 to 001 (once):** Actions → BUSY sync → Run workflow.
-1. Job `switch`, live **off**. Nothing changes. Check the counts at the end of the log.
-2. The same with live **on**. Check the site.
-3. Set the variable `BUSY_SYNC_ON` to `true`.
+**Moving the site from 003 to 001 (once):** sign in to `/sk-image` as **owner** → **BUSY sync**.
+1. **Test company 001.** Changes nothing. Compare the listed prices and stock with the BUSY screen.
+2. **Switch website to 001.** After this it syncs by itself; **Sync now** runs it at once.
 
+- **Schedule:** `.github/workflows/busy-sync.yml` calls `POST /api/busy-sync` every 15 minutes (GitHub can be late). That
+  address is open but can only start the normal sync, at most once in 10 minutes. GitHub pauses schedules after 60 days
+  without a commit: Actions → BUSY sync → Enable workflow.
 - **Photos and display names** hang on `busy_items.busy_code`, which holds 003's codes. 001 items are matched by **name**
   and keep that code; new ones get 1000000 and up. So the code on the site is not 001's BUSY code. Renaming an item in
   BUSY makes it a new item here, without its photo.
 - **Items that aren't in 001** leave the site but stay in the database with their photos.
-- **Fields:** the API docs don't list them. If one is missing or renamed, the run stops with `SCHEMA_CHANGED` and prints
+- **Prices and stock** stay shown or hidden as they were at the switch (`price_visible`, `stock_visible`).
+- **Fields:** the API docs don't list them. If one is missing or renamed, the run stops with `SCHEMA_CHANGED` and says
   what the API sent; update `scripts/busy-care/reader.mjs`. Never map an unlabelled price: it can be the purchase price.
-- **The repo is public, so are the logs.** Only counts and field names are printed.
-- GitHub pauses schedules after 60 days without a commit: Actions → BUSY sync → Enable workflow.
 - **Checks:** `npm run care:check` and `npm run sync:check`, both offline.
 - More statuses: `BUSY_REFRESHING` (BUSY data was being refreshed) and `RATE_LIMITED` retry on the next run.
   `BUSY_LOGIN_FAILED` means the API key or its permission for 001.

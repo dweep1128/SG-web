@@ -15,13 +15,14 @@ import { readFileSync } from "node:fs";
 import { mkdir, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { classifyBusyError, createBusyReader, SyncError } from "./busy.mjs";
 import { createLocalStore, createSupabaseStore, mergeState } from "./store.mjs";
 
-const ROOT = join(import.meta.dirname, "..", "..");
-const BASELINE_PATH = join(import.meta.dirname, "busy-schema-baseline.json");
-const EXCLUSIONS_PATH = join(import.meta.dirname, "catalog-exclusions.json");
+const HERE = dirname(fileURLToPath(import.meta.url)); // not import.meta.dirname: this file is also bundled into the website
+const ROOT = join(HERE, "..", "..");
+const BASELINE_PATH = join(HERE, "busy-schema-baseline.json");
+const EXCLUSIONS_PATH = join(HERE, "catalog-exclusions.json");
 export const JOBS = ["delta", "items", "stock", "full"];
 const ACTIVE_DROP_LIMIT = 0.1;
 const FIRST_RUN_ZERO_PRICE_LIMIT_PCT = 5; // only when there is no earlier successful item run to compare with
@@ -264,7 +265,8 @@ export function loadDotEnv() {
  * One sync run. Never throws (unless SYNC_DATA_DIR can't be written): the outcome is the returned run record
  * (status "OK", "SKIPPED" when another run holds the lock, or an error status).
  * `openReader` returns the BUSY reader to use instead of company 003's SQL reader; `loadState` replaces where the
- * website's current rows are read from (a dry-run that compares with the live site). `cfg.switchCompany`: a planned
+ * website's current rows are read from (a dry-run that compares with the live site); `exclusions` is the parsed
+ * catalog-exclusions.json, for the website bundle, which can't read files from this folder. `cfg.switchCompany`: a planned
  * change of BUSY company, so the "too many items/stock disappeared" guards don't apply to this one run.
  */
 export async function runSync(cfg, deps) {
@@ -280,7 +282,7 @@ export async function runSync(cfg, deps) {
   }
 }
 
-async function syncOnce(cfg, { connect, openReader, loadState } = {}, lock) {
+async function syncOnce(cfg, { connect, openReader, loadState, exclusions: exclusionList } = {}, lock) {
   const startedAt = new Date();
   const localStore = createLocalStore(cfg.dataDir);
   const phasesMs = {};
@@ -320,7 +322,7 @@ async function syncOnce(cfg, { connect, openReader, loadState } = {}, lock) {
     } else {
       conn = await phase("connect", async () => {
         try {
-          return await (connect ?? (await import("./sql.mjs")).connectBusySql)();
+          return await (connect ?? (await import(/* webpackIgnore: true */ "./sql.mjs")).connectBusySql)();
         } catch (err) {
           throw classifyBusyError(err);
         }
@@ -328,7 +330,7 @@ async function syncOnce(cfg, { connect, openReader, loadState } = {}, lock) {
       busy = createBusyReader({ exec: conn.exec, expectedDb: cfg.expectedDb });
     }
     await phase("company_check_start", () => busy.checkCompany("company_check_start"));
-    const schema = await phase("schema_check", () => busy.checkSchema(JSON.parse(readFileSync(cfg.baselinePath, "utf8")).tables));
+    const schema = await phase("schema_check", () => busy.checkSchema(openReader ? null : JSON.parse(readFileSync(cfg.baselinePath, "utf8")).tables));
     if (!schema.ok) {
       await writeJson(join(cfg.dataDir, "busy-schema-observed.json"), { captured_at: new Date().toISOString(), busy_db: cfg.expectedDb, tables: schema.observed });
       throw new SyncError("SCHEMA_CHANGED", `BUSY column fingerprint changed: ${schema.diffs.join("; ")}`);
@@ -340,7 +342,7 @@ async function syncOnce(cfg, { connect, openReader, loadState } = {}, lock) {
 
     if (cfg.job !== "stock") {
       await phase("items", async () => {
-        const exclusions = parseExclusions(JSON.parse(readFileSync(EXCLUSIONS_PATH, "utf8")));
+        const exclusions = parseExclusions(exclusionList ?? JSON.parse(readFileSync(EXCLUSIONS_PATH, "utf8")));
         const lastOk = await store.loadLastSuccessfulItemCounts();
         const codeRows = await busy.pullItemCodes();
         const plan = planItems(state, codeRows, cfg.job === "full", exclusions, cfg.priceVerified);
@@ -429,4 +431,4 @@ async function main() {
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) await main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();

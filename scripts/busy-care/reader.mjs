@@ -112,6 +112,7 @@ export function createCareReader({ api, company, log = console.log }) {
   let state = null;
   let items = null;
   let assignment = null;
+  let stock = null;
 
   async function timed(label, path, map) {
     const started = Date.now();
@@ -171,7 +172,13 @@ export function createCareReader({ api, company, log = console.log }) {
       const qty = new Map((await timed("stock", "/v1/stock", STOCK_MAP)).map((r) => [r.busy_name, r.stock_qty ?? 0]));
       const noRow = all.filter((r) => !qty.has(r.busy_name)).length;
       if (noRow) stats.warnings.push(`${noRow} items have no stock row in BUSY; saved as 0`);
-      return all.map((r) => ({ busy_code: r.busy_code, stock_qty: qty.get(r.busy_name) ?? 0 }));
+      stock = all.map((r) => ({ busy_code: r.busy_code, stock_qty: qty.get(r.busy_name) ?? 0 }));
+      return stock;
+    },
+    /** Items in stock with their price and quantity, for the owner to compare with the BUSY screen. */
+    async preview() {
+      const byCode = new Map((stock ?? []).map((s) => [s.busy_code, s.stock_qty]));
+      return (items ?? []).map((r) => ({ name: r.busy_name, price: r.sale_price, stock: byCode.get(r.busy_code) ?? 0 })).filter((r) => r.stock > 0);
     },
     /** What the name matching did (used for the switch report). */
     matching() {

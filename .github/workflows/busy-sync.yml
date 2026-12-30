@@ -1,50 +1,20 @@
-# BUSY company 001 → website. Setup and the one-time switch from 003: HANDOVER.md §8.
+# Asks the website to sync with BUSY company 001. The sync itself runs on Vercel (src/app/api/busy-sync), so there are
+# no secrets here. Until the owner has switched the site to 001 it answers NOT_SWITCHED and does nothing.
 name: BUSY sync
 
 on:
   schedule:
     - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
-    inputs:
-      job:
-        description: "delta = normal sync. switch = move the site from company 003 to 001 (once)."
-        type: choice
-        options: [delta, full, switch]
-        default: delta
-      live:
-        description: "Write to the live website. Off = test only, nothing changes."
-        type: boolean
-        default: false
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
-  group: busy-sync # one run at a time
+  group: busy-sync
 
 jobs:
   sync:
-    # The schedule does nothing until the BUSY_SYNC_ON variable is "true".
-    if: github.event_name == 'workflow_dispatch' || vars.BUSY_SYNC_ON == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 7
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
-      - name: Sync
-        run: node scripts/busy-care/sync.mjs "$JOB" "$MODE"
-        env:
-          JOB: ${{ inputs.job || 'delta' }}
-          MODE: ${{ (github.event_name == 'schedule' || inputs.live) && '--live' || '--dry-run' }}
-          ALLOW_LIVE_WRITE: "true"
-          PRICE_VERIFIED: ${{ vars.PRICE_VERIFIED || 'false' }}
-          STOCK_VERIFIED: "true"
-          BUSYCARE_COMPANY: ${{ vars.BUSYCARE_COMPANY }}
-          BUSYCARE_KEY_ID: ${{ secrets.BUSYCARE_KEY_ID }}
-          BUSYCARE_SECRET: ${{ secrets.BUSYCARE_SECRET }}
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      - run: curl -sS --fail-with-body --max-time 310 -X POST https://sg-web-bice.vercel.app/api/busy-sync
