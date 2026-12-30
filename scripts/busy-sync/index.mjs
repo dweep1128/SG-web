@@ -67,7 +67,8 @@ export function loadConfig(argv, env = process.env) {
 
 /** The service role key bypasses RLS: refuse to run if it could end up in the browser bundle. Prints names, never values. */
 export function assertServerSideKey({ supabaseUrl, serviceKey }, env = process.env) {
-  if (!supabaseUrl || !serviceKey) throw new SyncError("CONFIG_ERROR", "--live needs SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.");
+  const missing = [!supabaseUrl && "SUPABASE_URL", !serviceKey && "SUPABASE_SERVICE_ROLE_KEY"].filter(Boolean);
+  if (missing.length) throw new SyncError("CONFIG_ERROR", `${missing.join(" and ")} ${missing.length > 1 ? "are" : "is"} missing or empty.`);
   if (serviceKey.startsWith("sb_publishable_")) throw new SyncError("CONFIG_ERROR", "SUPABASE_SERVICE_ROLE_KEY holds a publishable key.");
   const exposed = Object.keys(env).filter((k) => k.startsWith("NEXT_PUBLIC_") && env[k] === serviceKey);
   if (exposed.length) throw new SyncError("CONFIG_ERROR", `The service role key is also in ${exposed.join(", ")}, which ships to the browser.`);
