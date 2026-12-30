@@ -4,6 +4,7 @@
 import { useSyncExternalStore } from "react";
 import type { Part } from "./catalog-types";
 import { SITE } from "./site";
+import { amount } from "./web-order";
 
 export type QuoteLine = Pick<Part, "code" | "sku" | "name" | "price" | "gst" | "unit"> & { qty: number };
 
@@ -79,7 +80,37 @@ export const setQty = (code: string, qty: number) => write(snapshot().map((l) =>
 export const removeLine = (code: string) => write(snapshot().filter((l) => l.code !== code));
 export const clearQuote = () => write([]);
 
-export type QuoteContact = { name: string; phone: string; notes: string };
+export type QuoteContact = { name: string; phone: string; state: string; gstin: string; notes: string };
+/** What POST /api/quote answers. missing = codes that are no longer in the catalog, so not on the quotation. */
+export type SavedQuote = { token: string; quote_no: string; total: number; unpriced: number; missing: string[] };
+
+// WhatsApp cuts very long messages, and the PDF has the full list anyway.
+const MAX_MESSAGE_LINES = 15;
+
+/** The normal message: quotation number + PDF link, with a short list so staff can read it without opening the PDF. */
+export function buildOrderMessage(quoteLines: QuoteLine[], contact: QuoteContact, saved: SavedQuote, pdfUrl: string): string {
+  const missing = new Set(saved.missing);
+  const listed = quoteLines.filter((l) => !missing.has(l.code));
+  const left = quoteLines.filter((l) => missing.has(l.code));
+  const more = listed.length - MAX_MESSAGE_LINES;
+  return [
+    `Hello ${SITE.name}, I want to place this order.`,
+    "",
+    `*Quotation ${saved.quote_no}*`,
+    pdfUrl,
+    "",
+    ...listed.slice(0, MAX_MESSAGE_LINES).map((l, i) => `${i + 1}. ${l.name} × ${l.qty}`),
+    ...(more > 0 ? [`+ ${more} more in the quotation`] : []),
+    "",
+    `Total: ₹${amount(saved.total)} incl. GST, freight extra${saved.unpriced ? ` (${saved.unpriced} on request)` : ""}`,
+    `Name / Shop: ${contact.name.trim()}`,
+    `WhatsApp: ${contact.phone.trim()}`,
+    ...(contact.notes.trim() ? [`Notes: ${contact.notes.trim()}`] : []),
+    ...(left.length ? ["", "Not on the quotation, please check:", ...left.map((l) => `- ${l.name} × ${l.qty}`)] : []),
+  ].join("\n");
+}
+
+/** Fallback when the quotation couldn't be saved: the whole list as text, so the order still reaches the shop. */
 
 export function buildQuoteMessage(quoteLines: QuoteLine[], contact: QuoteContact): string {
   const totalQty = quoteLines.reduce((sum, l) => sum + l.qty, 0);

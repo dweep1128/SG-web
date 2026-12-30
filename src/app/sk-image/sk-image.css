@@ -6,7 +6,8 @@ body:has(.sk) > .site-header, body:has(.sk) > .site-footer { display: none; }
 
 /* ─── Nav ─── */
 .sk-nav__inner { display: grid; gap: 8px; padding-block: 10px; }
-.sk-nav__links { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.sk-nav .brand { grid-area: auto; } /* .brand is pinned to a named area of the storefront header, which doesn't exist here */
+.sk-nav__links { display: grid; grid-template-columns: repeat(4, auto); gap: 6px; }
 .sk-nav__link {
   display: grid; place-items: center; min-height: 48px; padding: 6px 8px; border: 0; border-radius: var(--radius-sm);
   background: transparent; color: #fff; font-weight: 700; text-decoration: none; cursor: pointer; white-space: nowrap;
@@ -15,7 +16,7 @@ body:has(.sk) > .site-header, body:has(.sk) > .site-footer { display: none; }
 .sk-nav__link[aria-current="page"] { background: var(--accent); color: var(--ink); }
 @media (min-width: 700px) {
   .sk-nav__inner { grid-template-columns: auto 1fr; align-items: center; }
-  .sk-nav__links { justify-self: end; grid-template-columns: repeat(3, auto); }
+  .sk-nav__links { justify-self: end; }
   .sk-nav__link { padding-inline: 16px; }
 }
 
@@ -134,3 +135,49 @@ body:has(.sk) > .site-header, body:has(.sk) > .site-footer { display: none; }
 .sk-nav__role { font-weight: 500; opacity: 0.75; text-transform: capitalize; }
 .sk-dn { margin-bottom: 12px; }
 .sk-dn .input { min-height: 48px; font-size: 1rem; } /* 16px: iOS Safari zooms smaller inputs on focus */
+
+/* ─── Orders ─── */
+.ord-row {
+  display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding: 14px; color: inherit; text-decoration: none;
+  grid-template-areas: "phone total" "name name" "meta meta" "badge badge";
+}
+.ord-row:hover { border-color: var(--ink); }
+.ord-row__phone { grid-area: phone; font: 600 1.1rem/1.3 var(--font-mono); }
+.ord-row__total { grid-area: total; font-weight: 700; font-size: 1.1rem; }
+.ord-row__name { grid-area: name; font-weight: 700; overflow-wrap: anywhere; }
+.ord-row__meta { grid-area: meta; font-size: 0.85rem; color: var(--muted); }
+.ord-row__badge { grid-area: badge; margin-top: 4px; }
+@media (min-width: 800px) {
+  .ord-row { grid-template-columns: 150px minmax(0, 1fr) 190px 130px; align-items: center; grid-template-areas: "phone name badge total" "phone meta badge total"; }
+  .ord-row__total { text-align: right; }
+  .ord-row__badge { margin: 0; }
+}
+.ord { display: grid; gap: 14px; }
+.ord-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.ord-head__meta { flex-basis: 100%; color: var(--muted); }
+.ord-notes { padding: 12px 14px; background: var(--warn-bg); color: var(--warn-ink); border-radius: var(--radius-sm); overflow-wrap: anywhere; }
+.ord-cols, .ord-form, .ord-side { display: grid; gap: 16px; align-content: start; min-width: 0; }
+.ord-title { font-size: 1.4rem; }
+.ord-lines { list-style: none; margin: 0; padding: 0; }
+.ord-line { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 8px; align-items: end; padding-block: 12px; border-top: 1px solid var(--line); }
+.ord-line__name { grid-column: 1 / -1; font-weight: 700; overflow-wrap: anywhere; }
+.ord-line__name span { display: block; font-weight: 500; font-size: 0.8rem; color: var(--muted); }
+.ord-line__cell { display: grid; gap: 4px; }
+.ord-line__cell span { font-size: 0.8rem; font-weight: 600; color: var(--muted); }
+.ord .input { font-size: 1rem; }
+.ord .input:disabled { background: var(--paper); border-color: var(--line); color: var(--ink); opacity: 1; }
+.ord-totals { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.ord-totals strong { display: block; font-size: 1.5rem; }
+.ord-freight { width: 130px; }
+.ord-party { display: grid; gap: 12px; }
+.ord-actions { display: grid; gap: 8px; }
+.ord-history summary { cursor: pointer; font-weight: 600; padding-block: 8px; }
+.ord-history ul { margin: 0; padding-left: 18px; font-size: 0.9rem; }
+.ord-history span { color: var(--muted); }
+@media (min-width: 640px) {
+  .ord-line { grid-template-columns: minmax(0, 1fr) 80px 110px 80px auto; align-items: center; }
+  .ord-line__name { grid-column: auto; }
+  .ord-party { grid-template-columns: 1fr 1fr; }
+  .ord-party__wide { grid-column: 1 / -1; }
+}
+@media (min-width: 1000px) { .ord-cols { grid-template-columns: minmax(0, 1.8fr) minmax(300px, 1fr); align-items: start; } }

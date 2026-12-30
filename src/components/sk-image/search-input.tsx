@@ -5,7 +5,7 @@ import { useEffect, useState, useTransition } from "react";
 const DEBOUNCE_MS = 300;
 
 // Writes ?q= to the URL (debounced); the server page does the actual query, so results are shareable and back-button safe.
-export function SearchInput({ defaultValue }: { defaultValue: string }) {
+export function SearchInput({ defaultValue, path = "/sk-image", label = "Search name or SKU" }: { defaultValue: string; path?: string; label?: string }) {
   const router = useRouter();
   const params = useSearchParams();
   const [value, setValue] = useState(defaultValue);
@@ -17,7 +17,7 @@ export function SearchInput({ defaultValue }: { defaultValue: string }) {
     else next.delete("q");
     next.delete("page");
     const qs = next.toString();
-    startTransition(() => router.replace(qs ? `/sk-image?${qs}` : "/sk-image", { scroll: false }));
+    startTransition(() => router.replace(qs ? `${path}?${qs}` : path, { scroll: false }));
   }
 
   useEffect(() => {
@@ -37,8 +37,8 @@ export function SearchInput({ defaultValue }: { defaultValue: string }) {
         (document.activeElement as HTMLElement | null)?.blur(); // closes the phone keyboard
       }}
     >
-      <label htmlFor="sk-q" className="visually-hidden">Search by name or SKU</label>
-      <input id="sk-q" type="search" className="search__input" placeholder="Search name or SKU" value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" enterKeyHint="search" />
+      <label htmlFor="sk-q" className="visually-hidden">{label}</label>
+      <input id="sk-q" type="search" className="search__input" placeholder={label} value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" enterKeyHint="search" />
       <button type="submit" className="search__submit" aria-label="Search">
         {pending ? (
           <span className="sk-spinner" aria-hidden="true" />

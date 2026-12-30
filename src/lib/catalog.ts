@@ -43,7 +43,7 @@ function toPart(row: CatalogRow): Part {
   };
 }
 
-function anonSupabase() {
+export function anonSupabase() {
   if (!SUPABASE_URL || !SUPABASE_KEY) throw new Error("Supabase env missing: NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY");
   return createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false }, global: { fetch: fetchWithTimeout } });
 }

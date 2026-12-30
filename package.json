@@ -19,6 +19,8 @@
     "admin:user": "node scripts/admin-user.mjs",
     "local:seed": "node scripts/local/seed.mjs",
     "local:busy": "node scripts/local/fake-busy.mjs",
+    "check:quotation": "node --experimental-strip-types --no-warnings scripts/check-quotation.ts",
+    "check:excel": "node --experimental-strip-types --no-warnings scripts/check-busy-excel.ts",
     "check:stock": "node scripts/check-stock-status.mjs",
     "check:leaks": "node scripts/leak-test.mjs",
     "check:live-anon": "node scripts/live-anon-probe.mjs"
@@ -29,8 +31,10 @@
     "fuse.js": "7.1.0",
     "mssql": "12.7.1",
     "next": "15.5.26",
+    "pdf-lib": "1.17.1",
     "react": "19.2.8",
-    "react-dom": "19.2.8"
+    "react-dom": "19.2.8",
+    "write-excel-file": "4.1.24"
   },
   "devDependencies": {
     "@eslint/eslintrc": "3.3.1",

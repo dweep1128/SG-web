@@ -12,7 +12,7 @@ const ROOT = join(import.meta.dirname, "..", "..");
 const LOCAL = new Set(["localhost", "127.0.0.1"]);
 // Same order as HANDOVER.md §3. schema.sql + finish-setup.sql are one-shot, so they run only on an empty database.
 const ONE_SHOT = ["schema.sql", "finish-setup.sql"];
-const MIGRATIONS = ["busy-sync.sql", "busy-catalog-list.sql", "sk-image.sql", "handover-audit.sql", "live-sync-admin.sql", "display-name.sql", "stock-status-only.sql"];
+const MIGRATIONS = ["busy-sync.sql", "busy-catalog-list.sql", "sk-image.sql", "handover-audit.sql", "live-sync-admin.sql", "display-name.sql", "stock-status-only.sql", "web-orders.sql"];
 
 const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, LOCAL_DB_CONTAINER, LOCAL_TEST_PASSWORD } = process.env;
 if (!SUPABASE_URL || !LOCAL.has(new URL(SUPABASE_URL).hostname)) throw new Error("seed.mjs only runs against a local Supabase (SUPABASE_URL=http://127.0.0.1:54321).");
