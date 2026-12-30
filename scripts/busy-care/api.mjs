@@ -10,6 +10,7 @@ const MAX_WAIT_S = 45;
 const DEFAULT_WAIT_S = 5;
 const PAGE_LIMIT = 500;
 const MAX_PAGES = 200;
+const USER_AGENT = "SKTraders-Website-Sync/1.0 (+https://www.sktraders.org.in)"; // says who we are, so they can allow it
 const INDIA_OFFSET_MS = 5.5 * 3600e3;
 
 const enc = (s) =>
@@ -37,7 +38,13 @@ export function listIn(json, label) {
   return lists[0];
 }
 
-const statusFor = (http) => (http === 401 || http === 403 ? "BUSY_LOGIN_FAILED" : http === 409 ? "BUSY_REFRESHING" : http === 429 ? "RATE_LIMITED" : "BUSY_QUERY_FAILED");
+/** A web page instead of JSON comes from something in front of the API (a firewall): say who sent it and what it says. */
+function describePage(res, text) {
+  const words = text.replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+  return `(not from the API itself; server: ${res.headers.get("server") ?? "unknown"}${res.headers.get("cf-mitigated") ? ", cf-mitigated" : ""}) ${words}`;
+}
+
+const statusFor = (http, json) => http === 403 && !json ? "BUSY_BLOCKED" : (http === 401 || http === 403 ? "BUSY_LOGIN_FAILED" : http === 409 ? "BUSY_REFRESHING" : http === 429 ? "RATE_LIMITED" : "BUSY_QUERY_FAILED");
 
 export function createApi({ keyId, secret, base = BASE, fetch: doFetch = fetch, wait = (s) => sleep(s * 1000) }) {
   if (!keyId || !secret) throw new SyncError("CONFIG_ERROR", "BUSYCARE_KEY_ID and BUSYCARE_SECRET are not set.");
@@ -48,7 +55,7 @@ export function createApi({ keyId, secret, base = BASE, fetch: doFetch = fetch, 
     for (let tries = 1; ; tries++) {
       const time = indiaTime();
       const nonce = randomBytes(16).toString("hex"); // a nonce works once, so every try signs again
-      const headers = { "X-Key-Id": keyId, "X-Time": time, "X-Nonce": nonce, "X-Signature": sign({ secret, method: "GET", path, query, time, nonce }) };
+      const headers = { accept: "application/json", "user-agent": USER_AGENT, "X-Key-Id": keyId, "X-Time": time, "X-Nonce": nonce, "X-Signature": sign({ secret, method: "GET", path, query, time, nonce }) };
       stats.requests++;
       let res;
       let text;
@@ -71,7 +78,7 @@ export function createApi({ keyId, secret, base = BASE, fetch: doFetch = fetch, 
         await wait(seconds);
         continue;
       }
-      throw Object.assign(new SyncError(statusFor(res.status), `${path}: HTTP ${res.status} ${json?.error ?? "not JSON"} ${json?.message ?? ""}`.trim()), { http: res.status });
+      throw Object.assign(new SyncError(statusFor(res.status, json), `${path}: HTTP ${res.status} ${json ? `${json.error ?? ""} ${json.message ?? ""}` : describePage(res, text)}`.trim()), { http: res.status });
     }
   }
 

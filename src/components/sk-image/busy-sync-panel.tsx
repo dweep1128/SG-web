@@ -9,6 +9,7 @@ const n = (v: number) => v.toLocaleString("en-IN");
 const HELP: Record<string, string> = {
   CONFIG_ERROR: "A setting is missing on Vercel.",
   BUSY_LOGIN_FAILED: "BUSY refused the API key. Check the key and that it may read company 001.",
+  BUSY_BLOCKED: "Something in front of the BUSY API blocked the website's server, before the key was checked.",
   WRONG_DATABASE: "Set BUSYCARE_COMPANY on Vercel to the code of company 001.",
   SCHEMA_CHANGED: "BUSY sent different field names than expected. Send this message to the developer.",
   BUSY_REFRESHING: "BUSY data is being refreshed. Try again in a few minutes.",
