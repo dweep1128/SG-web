@@ -107,6 +107,42 @@ Do one at a time; after each, open the site and SK-image to check.
 
 ## 8. BUSY sync
 
+**The live site syncs from BUSY company 001 (SK TRADERS, BUSY Cloud)** through the Bharat Busy Care API, on GitHub
+Actions (workflow **BUSY sync**, `.github/workflows/busy-sync.yml`). No laptop has to be on. It never writes to BUSY.
+
+**Settings:** GitHub → repo → Settings → Secrets and variables → Actions.
+
+| Kind | Name | Value |
+|---|---|---|
+| Secret | `BUSYCARE_KEY_ID`, `BUSYCARE_SECRET` | From Bharat Busy Care |
+| Secret | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Settings → API |
+| Variable | `BUSYCARE_COMPANY` | 001's code. Only if the key can open more than one company |
+| Variable | `PRICE_VERIFIED` | `true` shows BUSY prices. Set it after comparing a few prices with the BUSY screen |
+| Variable | `BUSY_SYNC_ON` | `true` starts the 15-minute schedule. Set it after the switch below |
+
+**Moving the site from 003 to 001 (once):** Actions → BUSY sync → Run workflow.
+1. Job `switch`, live **off**. Nothing changes. Check the counts at the end of the log.
+2. The same with live **on**. Check the site.
+3. Set the variable `BUSY_SYNC_ON` to `true`.
+
+- **Photos and display names** hang on `busy_items.busy_code`, which holds 003's codes. 001 items are matched by **name**
+  and keep that code; new ones get 1000000 and up. So the code on the site is not 001's BUSY code. Renaming an item in
+  BUSY makes it a new item here, without its photo.
+- **Items that aren't in 001** leave the site but stay in the database with their photos.
+- **Fields:** the API docs don't list them. If one is missing or renamed, the run stops with `SCHEMA_CHANGED` and prints
+  what the API sent; update `scripts/busy-care/reader.mjs`. Never map an unlabelled price: it can be the purchase price.
+- **The repo is public, so are the logs.** Only counts and field names are printed.
+- GitHub pauses schedules after 60 days without a commit: Actions → BUSY sync → Enable workflow.
+- **Checks:** `npm run care:check` and `npm run sync:check`, both offline.
+- More statuses: `BUSY_REFRESHING` (BUSY data was being refreshed) and `RATE_LIMITED` retry on the next run.
+  `BUSY_LOGIN_FAILED` means the API key or its permission for 001.
+
+### Old sync: company 003 over SQL (retired)
+
+`scripts/busy-sync/index.mjs --live` now refuses to run, so an old scheduled task can't bring 003 back once its folder is
+updated. **Copies made earlier still can: remove their tasks** (command below). The safety checks and statuses below are
+shared by both syncs.
+
 The sync reads BUSY's SQL Server with the read-only login `webapp_readonly` and writes the website database. It never
 writes to BUSY. It runs from Windows Task Scheduler:
 

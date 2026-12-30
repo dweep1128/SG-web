@@ -1,0 +1,166 @@
+// Offline self-check for the company 001 sync: request signing, field mapping, name matching, and whole runs against
+// a fake BUSY API and a fake Supabase on localhost. Run: npm run care:check
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { createHash, createHmac } from "node:crypto";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { buildQuery, indiaTime, listIn, sign } from "./api.mjs";
+import { assignCodes, ITEM_MAP, mapRows, NEW_CODE_START, STOCK_MAP } from "./reader.mjs";
+
+const status = (fn) => {
+  try {
+    fn();
+  } catch (e) {
+    return e.status ?? `untyped: ${e.message}`;
+  }
+  return "no error";
+};
+
+// --- signing: expected values come from the Python example in the API docs ---
+const query = buildQuery({ name: "Brake Shoe (E-Rick) 12'~*&", company: "001", limit: 3 });
+assert.equal(query, "company=001&limit=3&name=Brake+Shoe+%28E-Rick%29+12%27~%2A%26");
+assert.equal(
+  sign({ secret: "bs_test", method: "GET", path: "/v1/items", query, time: "30-12-2026 11:26:00", nonce: "a".repeat(32) }),
+  "efe2142a8fc406f6b2dfdfbbc957eb5ab19b50840712769c4ffa722496f6daca",
+);
+assert.equal(indiaTime(Date.UTC(2026, 11, 30, 20)), "31-12-2026 01:30:00");
+assert.deepEqual(listIn({ ok: true, items: [1] }), [1]);
+assert.equal(status(() => listIn({ a: [], b: [] }, "x")), "PARSE_FAILED");
+
+// --- fields: an unlabelled price is refused, missing optional fields are left out ---
+assert.equal(status(() => mapRows([{ name: "A", price: 5 }], ITEM_MAP, "items")), "SCHEMA_CHANGED");
+assert.equal(status(() => mapRows([{ name: "A", sale_price: "abc" }], ITEM_MAP, "items")), "PARSE_FAILED");
+assert.equal(status(() => mapRows([], ITEM_MAP, "items")), "PARSE_FAILED");
+assert.deepEqual(mapRows([{ name: "A", sale_price: "5.50" }], ITEM_MAP, "items"), [{ busy_name: "A", sale_price: 5.5, busy_deactivated: false, busy_blocked: false }]);
+assert.deepEqual(mapRows([{ name: "A", qty: -2, value: 99 }], STOCK_MAP, "stock"), [{ busy_name: "A", stock_qty: -2 }]);
+
+// --- matching: by name only, never by BUSY code ---
+const was = (busy_code, busy_name, missing_from_busy = false) => ({ busy_code, busy_name, missing_from_busy });
+const m = assignCodes(
+  [was(10, "CHARGER  60V"), was(11, "Tyre 10"), was(12, "tube"), was(13, "TUBE"), was(14, "OLD")],
+  [{ busy_name: "CHARGER 60V" }, { busy_name: "Tyre 10" }, { busy_name: "Tube" }, { busy_name: "NEW" }],
+);
+assert.deepEqual([...m.codeByName], [["Tyre 10", 11], ["CHARGER 60V", 10], ["Tube", NEW_CODE_START], ["NEW", NEW_CODE_START + 1]]); // Tube: two candidates → new
+assert.equal(assignCodes([was(1, "A", true), was(2, "A")], [{ busy_name: "A" }]).codeByName.get("A"), 2);
+assert.equal(assignCodes([was(NEW_CODE_START + 5, "X")], [{ busy_name: "Y" }]).codeByName.get("Y"), NEW_CODE_START + 6);
+
+// --- whole runs ---
+const SECRET = "bs_check";
+const care = { items: [], stock: [], companies: [{ code: "C1", name: "SK TRADERS" }], busyOnce: true };
+const nonces = new Set();
+const db = { busy_items: [], sync_runs: [], product_media: [{ id: 1, source: "busy", product_key: "10" }, { id: 2, source: "busy", product_key: "1" }], writes: 0 };
+const reply = (res, code, body, headers = {}) => res.writeHead(code, { "content-type": "application/json", ...headers }).end(JSON.stringify(body));
+const PAGE = 7;
+
+const careServer = createServer((req, res) => {
+  const [path, q = ""] = req.url.split("?");
+  const h = req.headers;
+  const hash = createHash("sha256").update("").digest("hex");
+  const good = createHmac("sha256", SECRET).update(["GET", path, q, h["x-time"], h["x-nonce"], hash].join("\n")).digest("hex");
+  if (h["x-signature"] !== good || nonces.has(h["x-nonce"])) return reply(res, 401, { ok: false, error: "bad_signature" });
+  nonces.add(h["x-nonce"]);
+  const p = new URLSearchParams(q);
+  if (path === "/v1/companies") return reply(res, 200, { ok: true, companies: care.companies });
+  if (p.get("company") !== "C1") return reply(res, 403, { ok: false, error: "not_allowed" });
+  if (care.busyOnce) return (care.busyOnce = false), reply(res, 409, { ok: false, error: "refreshing" }, { "retry-after": "1" });
+  const list = care[path.slice(4)];
+  const page = Number(p.get("page"));
+  reply(res, 200, { ok: true, rows: list.slice((page - 1) * PAGE, page * PAGE), ...(list.length > page * PAGE && { next_page: page + 1 }) }, { "x-day-remaining": "900" });
+});
+
+const dbServer = createServer(async (req, res) => {
+  let body = "";
+  for await (const chunk of req) body += chunk;
+  body = body && JSON.parse(body);
+  const url = new URL(req.url, "http://x");
+  const table = url.pathname.replace("/rest/v1/", "");
+  if (req.method !== "GET") db.writes++;
+  if (table === "rpc/record_sync_run") return db.sync_runs.push(body.p_run), reply(res, 200, null);
+  if (table === "rpc/apply_busy_stock") {
+    for (const s of body.p_stock) Object.assign(db.busy_items.find((r) => r.busy_code === s.busy_code), { stock_qty: s.stock_qty, stock_visible: body.p_visible });
+    return reply(res, 200, body.p_stock.length);
+  }
+  if (table === "sync_runs") return reply(res, 200, db.sync_runs.filter((r) => r.status === "OK" && r.counts.items).slice(-1).map((r) => ({ counts: r.counts })));
+  if (req.method === "GET") return reply(res, 200, db[table].slice(Number(url.searchParams.get("offset") ?? 0)));
+  if (req.method === "POST") {
+    for (const row of body) {
+      const old = db.busy_items.find((r) => r.busy_code === row.busy_code);
+      if (old) Object.assign(old, row);
+      else db.busy_items.push({ stock_qty: null, ...row });
+    }
+    return reply(res, 201, null);
+  }
+  const codes = url.searchParams.get("busy_code").match(/\d+/g).map(Number);
+  for (const r of db.busy_items) if (codes.includes(r.busy_code)) Object.assign(r, body);
+  reply(res, 200, null);
+});
+const listen = (s) => new Promise((ok) => s.listen(0, "127.0.0.1", () => ok(`http://127.0.0.1:${s.address().port}`)));
+const [careUrl, dbUrl] = [await listen(careServer), await listen(dbServer)];
+const dir = await mkdtemp(join(tmpdir(), "care-check-"));
+
+const sync = (script, args, env = {}) =>
+  new Promise((done) =>
+    execFile(process.execPath, [join(import.meta.dirname, script), ...args], {
+      env: {
+        PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, NO_PROXY: "127.0.0.1", SYNC_DATA_DIR: dir, ALLOW_LIVE_WRITE: "true", PRICE_VERIFIED: "true", STOCK_VERIFIED: "true",
+        BUSYCARE_KEY_ID: "bk_check", BUSYCARE_SECRET: SECRET, BUSYCARE_BASE: careUrl, BUSYCARE_COMPANY: "", SUPABASE_URL: dbUrl, SUPABASE_SERVICE_ROLE_KEY: "service", HEALTHCHECK_URL: "", ...env,
+      },
+    }, (err, out, errOut) => done({ code: err?.code ?? 0, out: out + errOut })),
+  );
+const row = (code) => db.busy_items.find((r) => r.busy_code === code);
+
+try {
+  // 003 has 40 items (codes 1–40). 001 has 20 of them by name plus 2 new ones.
+  db.busy_items = Array.from({ length: 40 }, (_, i) => ({
+    busy_code: i + 1, busy_name: `PART ${i + 1}`, display_name: i === 9 ? "Nice name" : null, busy_stamp: 1, sale_price: 100, price_visible: true, is_active: true,
+    busy_blocked: false, busy_deactivated: false, missing_from_busy: false, exclude_from_catalog: false, stock_qty: 5, stock_visible: true, gst_pct: 18,
+  }));
+  const before = JSON.stringify(db.busy_items);
+  const names = [...Array.from({ length: 20 }, (_, i) => `PART ${i + 10}`), "NEW A", "NEW B"];
+  care.items = names.map((name, i) => ({ code: i + 1, name, sale_price: 200 + i, unit: "Pcs" })); // 001's own codes clash with 003's on purpose
+  care.stock = names.slice(0, -1).map((name, i) => ({ name, closing_qty: i, closing_value: 1 }));
+
+  let r = await sync("sync.mjs", ["switch", "--dry-run"]);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /"same_name_kept": 20[\s\S]*"new_on_site": 2[\s\S]*"leaving_site": 20[\s\S]*"photos_not_in_001": 1/);
+  assert.doesNotMatch(r.out, /PART \d|NEW A/); // public log: no item names
+  assert.equal(JSON.stringify(db.busy_items), before);
+  assert.equal(db.writes, 0); // a dry-run writes nothing at all
+  assert.deepEqual(JSON.parse(await readFile(join(dir, "switch-photos-not-in-001.json"), "utf8")), [{ busy_code: 1, busy_name: "PART 1" }]);
+
+  r = await sync("sync.mjs", ["delta", "--live"]); // before the switch the normal guards refuse 001
+  assert.match(r.out, /SANITY_FAILED/);
+  assert.equal(JSON.stringify(db.busy_items), before);
+
+  r = await sync("sync.mjs", ["switch", "--live"]);
+  assert.equal(r.code, 0, r.out);
+  const { sale_price, stock_qty, display_name, gst_pct, unit_name } = row(10);
+  assert.deepEqual({ sale_price, stock_qty, display_name, gst_pct, unit_name }, { sale_price: 200, stock_qty: 0, display_name: "Nice name", gst_pct: 18, unit_name: "Pcs" });
+  assert.deepEqual([row(1).is_active, row(1).missing_from_busy], [false, true]); // kept, not shown
+  assert.deepEqual([row(NEW_CODE_START).busy_name, row(NEW_CODE_START).stock_qty, row(NEW_CODE_START + 1).stock_qty], ["NEW A", 20, 0]);
+  assert.equal(db.busy_items.length, 42);
+
+  care.stock[5].closing_qty = 77;
+  care.items[3].sale_price = 999;
+  r = await sync("sync.mjs", ["delta", "--live"]);
+  assert.match(r.out, /"status": "OK"[\s\S]*"rows_changed": 2/);
+  assert.deepEqual([row(15).stock_qty, row(13).sale_price], [77, 999]);
+  r = await sync("sync.mjs", ["delta", "--live"]);
+  assert.match(r.out, /"rows_changed": 0/);
+
+  const good = JSON.stringify(db.busy_items);
+  care.items = care.items.slice(0, 10); // half the list goes missing: refused
+  assert.match((await sync("sync.mjs", ["delta", "--live"])).out, /SANITY_FAILED/);
+  assert.match((await sync("sync.mjs", ["delta", "--live"], { BUSYCARE_COMPANY: "C9" })).out, /WRONG_DATABASE[\s\S]*C1 SK TRADERS/);
+  assert.match((await sync("sync.mjs", ["delta", "--live"], { BUSYCARE_SECRET: "wrong" })).out, /BUSY_LOGIN_FAILED/);
+  assert.match((await sync("../busy-sync/index.mjs", ["delta", "--live"], { BUSY_EXPECTED_DB: "BusyComp0003_db12026" })).out, /Company 003 is retired/);
+  assert.equal(JSON.stringify(db.busy_items), good);
+} finally {
+  careServer.close();
+  dbServer.close();
+  await rm(dir, { recursive: true, force: true });
+}
+console.log("busy-care checks passed");

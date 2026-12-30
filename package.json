@@ -13,6 +13,8 @@
     "sync:stock": "node scripts/busy-sync/index.mjs stock",
     "sync:server": "node scripts/busy-sync/server.mjs",
     "sync:check": "node scripts/busy-sync/check.mjs",
+    "care:sync": "node scripts/busy-care/sync.mjs",
+    "care:check": "node scripts/busy-care/check.mjs",
     "check:search": "node --experimental-strip-types --no-warnings scripts/check-search.ts",
     "admin:user": "node scripts/admin-user.mjs",
     "local:seed": "node scripts/local/seed.mjs",

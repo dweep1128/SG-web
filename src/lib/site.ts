@@ -52,10 +52,11 @@ export const CATALOG_REVALIDATE_SECONDS = 300;
 export const REQUIRE_DISPLAY_NAME_AND_PHOTO = process.env.REQUIRE_DISPLAY_NAME_AND_PHOTO === "true";
 
 // Listing / product pages check the sync status this often (a one-row read) and re-render only when data changed,
-// so a BUSY change shows within ~sync interval (60 s) + this. Product pages are also ISR-cached for 60 s.
+// so a BUSY change shows within ~sync interval (15 min) + this. Product pages are also ISR-cached for 60 s.
 export const LIVE_REFRESH_SECONDS = 30;
 // Past this without a successful BUSY sync the site shows "data may be out of date".
-export const STALE_AFTER_MINUTES = 15;
+// The sync is scheduled every 15 min on GitHub Actions, which can start late, so this allows a few missed runs.
+export const STALE_AFTER_MINUTES = 60;
 // Shop time for "Stock updated at …", identical on server and browser.
 export const SHOP_TIME_ZONE = "Asia/Kolkata";
 

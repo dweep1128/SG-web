@@ -5,7 +5,8 @@
 //   delta = every 60 s: items whose Stamp/price changed + stock rows whose quantity changed. Pushes only the changes.
 //   full  = nightly safety net: re-pulls every item and pushes every stock row.
 //   items / stock = the older partial jobs, kept for manual use.
-// In production n8n calls these through scripts/busy-sync/server.mjs.
+// The live site uses company 001 through scripts/busy-care/sync.mjs, which runs this same pipeline with its own reader.
+// --live from here (company 003 over SQL) is refused, so an old scheduled task can't put 003 back on the site.
 //
 // Every run: lock → company check → schema fingerprint → pull + strict parse → diff → sanity → company check again → save → run record.
 // Any failure before "save" discards the whole pull; nothing partial is written. Rows are upserted, never deleted.
@@ -16,7 +17,6 @@ import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { classifyBusyError, createBusyReader, SyncError } from "./busy.mjs";
-import { connectBusySql } from "./sql.mjs";
 import { createLocalStore, createSupabaseStore, mergeState } from "./store.mjs";
 
 const ROOT = join(import.meta.dirname, "..", "..");
@@ -206,7 +206,7 @@ export function checkSanity(items, lastOk) {
 /** Stock that suddenly empties the shelves is a bad read (restore, FY rollover, Tran2 hiccup), not a day of sales. */
 export function checkStockGuard(state, rows) {
   const stocked = (list) => list.filter((r) => Number(r.stock_qty) > 0).length;
-  const before = stocked(state);
+  const before = stocked(state.filter((r) => !r.missing_from_busy)); // retired rows keep their last quantity
   const after = stocked(rows);
   if (before > 0 && after < before * (1 - STOCK_POSITIVE_DROP_LIMIT)) {
     throw new SyncError("STOCK_GUARD_TRIPPED", `Items with stock fell from ${before} to ${after} in one run (limit ${STOCK_POSITIVE_DROP_LIMIT * 100}% drop).`);
@@ -263,7 +263,9 @@ export function loadDotEnv() {
 /**
  * One sync run. Never throws (unless SYNC_DATA_DIR can't be written): the outcome is the returned run record
  * (status "OK", "SKIPPED" when another run holds the lock, or an error status).
- * `connect` opens the BUSY connection (read-only SQL login by default).
+ * `openReader` returns the BUSY reader to use instead of company 003's SQL reader; `loadState` replaces where the
+ * website's current rows are read from (a dry-run that compares with the live site). `cfg.switchCompany`: a planned
+ * change of BUSY company, so the "too many items/stock disappeared" guards don't apply to this one run.
  */
 export async function runSync(cfg, deps) {
   const lock = await acquireLock(cfg.dataDir);
@@ -278,7 +280,7 @@ export async function runSync(cfg, deps) {
   }
 }
 
-async function syncOnce(cfg, { connect = connectBusySql } = {}, lock) {
+async function syncOnce(cfg, { connect, openReader, loadState } = {}, lock) {
   const startedAt = new Date();
   const localStore = createLocalStore(cfg.dataDir);
   const phasesMs = {};
@@ -309,17 +311,22 @@ async function syncOnce(cfg, { connect = connectBusySql } = {}, lock) {
 
   try {
     if (!cfg.expectedDb) throw new SyncError("CONFIG_ERROR", "BUSY_EXPECTED_DB is not set.");
+    if (!cfg.dryRun && !openReader) throw new SyncError("CONFIG_ERROR", "Company 003 is retired. The live site syncs from 001: scripts/busy-care/sync.mjs.");
     if (!cfg.dryRun) assertServerSideKey(cfg);
     store = cfg.dryRun ? localStore : await createSupabaseStore(cfg);
 
-    conn = await phase("connect", async () => {
-      try {
-        return await connect();
-      } catch (err) {
-        throw classifyBusyError(err);
-      }
-    });
-    busy = createBusyReader({ exec: conn.exec, expectedDb: cfg.expectedDb });
+    if (openReader) {
+      busy = openReader();
+    } else {
+      conn = await phase("connect", async () => {
+        try {
+          return await (connect ?? (await import("./sql.mjs")).connectBusySql)();
+        } catch (err) {
+          throw classifyBusyError(err);
+        }
+      });
+      busy = createBusyReader({ exec: conn.exec, expectedDb: cfg.expectedDb });
+    }
     await phase("company_check_start", () => busy.checkCompany("company_check_start"));
     const schema = await phase("schema_check", () => busy.checkSchema(JSON.parse(readFileSync(cfg.baselinePath, "utf8")).tables));
     if (!schema.ok) {
@@ -327,7 +334,8 @@ async function syncOnce(cfg, { connect = connectBusySql } = {}, lock) {
       throw new SyncError("SCHEMA_CHANGED", `BUSY column fingerprint changed: ${schema.diffs.join("; ")}`);
     }
 
-    const state = await store.loadItemState();
+    const state = await (loadState ?? store.loadItemState)();
+    busy.useState?.(state);
     const toSave = { upserts: [], missingCodes: [], stock: null };
 
     if (cfg.job !== "stock") {
@@ -353,14 +361,16 @@ async function syncOnce(cfg, { connect = connectBusySql } = {}, lock) {
         };
         run.counts.items.price_zero_share_pct = Number(zeroPriceSharePct(run.counts.items).toFixed(3));
         run.counts.items.last_ok_price_zero_share_pct = lastOk ? Number(zeroPriceSharePct(lastOk).toFixed(3)) : null;
-        checkSanity(run.counts.items, lastOk);
+        if (cfg.switchCompany) checkSanity({ ...run.counts.items, previous_active: 0 }, null); // zero-price limit still applies
+        else checkSanity(run.counts.items, lastOk);
       });
     }
 
     if (cfg.job !== "items") {
       await phase("stock", async () => {
         const rows = await busy.pullStock();
-        checkStockGuard(state, rows);
+        if (!cfg.switchCompany) checkStockGuard(state, rows);
+        else if (!rows.some((r) => r.stock_qty > 0)) throw new SyncError("STOCK_GUARD_TRIPPED", "The new company has no item with stock.");
         const changed = diffStock(state, rows, cfg.stockVerified, cfg.job !== "delta");
         toSave.stock = { rows: changed, synced_at: new Date().toISOString(), visible: cfg.stockVerified };
         run.counts.stock = { ...summarizeStock(rows), changed: changed.length };
