@@ -49,6 +49,27 @@ assert.deepEqual([...m.codeByName], [["Tyre 10", 11], ["CHARGER 60V", 10], ["Tub
 assert.equal(assignCodes([was(1, "A", true), was(2, "A")], [{ busy_name: "A" }]).codeByName.get("A"), 2);
 assert.equal(assignCodes([was(NEW_CODE_START + 5, "X")], [{ busy_name: "Y" }]).codeByName.get("Y"), NEW_CODE_START + 6);
 
+// --- renames: [old name, price, stock] gone and [new name, price, stock] new → which pairs count as the same item ---
+const renames = (gone, fresh, extraStock = []) => {
+  const rows = gone.map(([busy_name, sale_price, stock_qty, unit_name = "Pcs"], i) => ({ busy_code: i + 1, busy_name, sale_price, stock_qty, unit_name, missing_from_busy: false }));
+  const items = fresh.map(([busy_name, sale_price, , unit_name = "Pcs"]) => ({ busy_name, sale_price, unit_name }));
+  const stock = new Map([...fresh.filter((f) => f[2] !== undefined).map((f) => [f[0], f[2]]), ...extraStock]);
+  return assignCodes(rows, items, stock).renamed.map((r) => `${r.from} > ${r.to}`);
+};
+assert.deepEqual(renames([["CHARGER 60V", 900, 12]], [["CHARGER 60V 5AMP", 900, 12]]), ["CHARGER 60V > CHARGER 60V 5AMP"]);
+assert.deepEqual(renames([["CHARGER 60V", 900, 12]], [["CHARGER 60V 5AMP", 950, 12]]).length, 1); // name and price changed together
+assert.deepEqual(renames([["CHARGER 60V", 900, 12]], [["CHARGER 60V 5AMP", 900, 10]]).length, 1); // sold two meanwhile
+assert.deepEqual(renames([["ALARM KIT", 300, 7]], [["REMOTE LOCK", 300, 7]]).length, 1); // whole new name, same price and stock
+assert.deepEqual(renames([["TUBE 10", 80, 0]], [["TUBE 10 INCH", 80]]).length, 1); // never had stock
+assert.deepEqual(renames([["CHARGER 60V", 900, 12]], [["CHARGER 60V 5AMP", 900]], [["CHARGER 60V", 12]]).length, 1); // stock list still has the old name
+assert.deepEqual(renames([["CHARGER 60V", 900, 12]], [["CHARGER 72V", 900]]), []); // old one had stock, new one has none: another item
+assert.deepEqual(renames([["ALARM KIT", 300, 7]], [["BRAKE SHOE", 300, 9]]), []); // only the price agrees
+assert.deepEqual(renames([["CHARGER 60V", 900, 12, "Pcs"]], [["CHARGER 60V 5AMP", 900, 12, "Box"]]), []);
+assert.deepEqual(renames([["GUARD RED", 240, 0], ["GUARD BLUE", 240, 0]], [["GUARD FRONT", 240], ["GUARD REAR", 240]]), []); // can't tell which: no guess
+assert.deepEqual(renames([["GUARD RED", 240, 4], ["GUARD BLUE", 240, 4]], [["GUARD RED NEW", 240, 4], ["GUARD BLUE NEW", 240, 4]]), []);
+assert.deepEqual(renames([["GUARD RED", 240, 5], ["GUARD BLUE", 240, 9]], [["GUARD R", 240, 5], ["GUARD B", 240, 9]]).length, 2); // stock tells them apart
+assert.deepEqual(assignCodes([was(1, "A OLD"), was(2, "A NEW", true)], [{ busy_name: "A NEW" }]).renamed, []); // not looked for during a switch
+
 // --- whole runs ---
 const SECRET = "bs_check";
 const care = { items: [], stock: [], companies: [{ code: "C1", name: "SK TRADERS" }], busyOnce: true };
@@ -193,6 +214,24 @@ try {
   w = await watching(12, { 700: () => { care.items[3].sale_price = 998; care.status.last_masters_refresh = "m2"; } });
   assert.deepEqual([w.synced, row(13).sale_price], [2, 998]);
   assert.equal((await watching(3, {}, { fullEvery: 0 })).synced, 3); // the regular sync doesn't need a change
+  // the owner edits BUSY: a new name keeps the website code (so its photos and display name), a new price comes through
+  const code = row(14).busy_code;
+  care.items[4].name = care.stock[4].name = "PART 14 HEAVY DUTY";
+  care.status.last_masters_refresh = "m3";
+  w = await watching(1);
+  assert.deepEqual([row(code).busy_name, row(code).search_name, row(code).is_active, db.busy_items.length], ["PART 14 HEAVY DUTY", "part 14 heavy duty", true, 42]);
+  assert.match(w.lines.join(), /photos kept: "PART 14" is now "PART 14 HEAVY DUTY"/);
+  care.items[4].name = care.stock[4].name = "PART 14 XL";
+  care.items[4].sale_price = 555;
+  w = await watching(1);
+  assert.deepEqual([row(code).busy_name, row(code).sale_price, db.busy_items.length], ["PART 14 XL", 555, 42]);
+  assert.equal((await care1("sync")).rows_changed, 0);
+  care.items[4].name = care.stock[4].name = "SOMETHING ELSE"; // new name, price and stock at once: a new item, and it says so
+  care.items[4].sale_price = 1;
+  care.stock[4].closing_qty = 3;
+  w = await watching(1);
+  assert.match(w.lines.join(), /new items: SOMETHING ELSE.*no longer in BUSY: PART 14 XL/);
+  assert.equal(row(code).is_active, false);
   care.left = "500"; // few calls left today: no minute checks
   care.calls = 0;
   w = await watching(2);

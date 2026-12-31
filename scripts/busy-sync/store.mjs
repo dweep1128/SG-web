@@ -17,7 +17,7 @@ function fetchWithTimeout(input, init = {}) {
 }
 // Columns the sync needs back from the last run to plan the next one (stamps, sanity baselines, counts).
 const STATE_COLUMNS =
-  "busy_code, busy_name, busy_stamp, busy_group_code, busy_group_name, sale_price, price_visible, is_active, busy_blocked, busy_deactivated, missing_from_busy, exclude_from_catalog, stock_qty, stock_visible";
+  "busy_code, busy_name, busy_stamp, busy_group_code, busy_group_name, unit_name, sale_price, price_visible, is_active, busy_blocked, busy_deactivated, missing_from_busy, exclude_from_catalog, stock_qty, stock_visible";
 
 const chunks = (list, size) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
 

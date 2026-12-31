@@ -8,6 +8,9 @@ export type CareResult = {
   stock_shown?: boolean;
   items?: { in_busy: number; on_site_before: number; on_site_after: number; without_price: number } | null;
   matching?: { same_name_kept: number; new_on_site: number; leaving_site: number } | null;
+  renamed?: { from: string; to: string }[];
+  new_items?: string[];
+  gone_items?: string[];
   photos_not_in_001?: string[];
   diagnosis?: string[];
   fields_not_used?: Record<string, string[]>;

@@ -60,7 +60,7 @@ export async function runCare({ action, env = process.env, dataDir, exclusions, 
   }
 
   const api = createApi({ keyId: env.BUSYCARE_KEY_ID, secret: env.BUSYCARE_SECRET, base: env.BUSYCARE_BASE || undefined });
-  const reader = createCareReader({ api, company: env.BUSYCARE_COMPANY, log });
+  const reader = createCareReader({ api, company: env.BUSYCARE_COMPANY, log, findRenamed: switched });
   const state = await (await createSupabaseStore(cfg)).loadItemState();
   // The site keeps showing (or hiding) prices and stock as it does now. PRICE_VERIFIED / STOCK_VERIFIED are ignored
   // here: old copies of them are still set on Vercel and would silently hide everything.
@@ -80,7 +80,9 @@ export async function runCare({ action, env = process.env, dataDir, exclusions, 
     stock_shown: cfg.stockVerified,
     items: items ? { in_busy: items.busy_item_codes, on_site_before: items.previous_active, on_site_after: items.active, without_price: items.price_zero_or_missing } : null,
     matching: matching && { same_name_kept: matching.matched, new_on_site: matching.created, leaving_site: matching.notIn001.filter((r) => r.is_active).length },
+    renamed: matching?.renamed ?? [],
     api_calls: api.stats.requests,
+    ...(action === "sync" && matching && { new_items: matching.newNames, gone_items: matching.notIn001.filter((r) => !r.missing_from_busy).map((r) => r.busy_name) }),
     api_calls_left_today: api.stats.dayRemaining,
   };
   if (action === "test" && run.status === "BUSY_BLOCKED") result.diagnosis = await diagnoseBlock(env.BUSYCARE_BASE || undefined);

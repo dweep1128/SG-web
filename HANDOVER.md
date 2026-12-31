@@ -139,8 +139,11 @@ Vercel, so no laptop has to be on. It never writes to BUSY. (Until the switch be
 - **`BUSY_BLOCKED`:** Cloudflare in front of the BUSY API gives servers a browser check they can't pass. Seen from Vercel in the US
   and Mumbai (Dec 2026), while a laptop in India got through. Only Bharat Busy Care can fix it, in their Cloudflare settings.
 - **Photos and display names** hang on `busy_items.busy_code`, which holds 003's codes. 001 items are matched by **name**
-  and keep that code; new ones get 1000000 and up. So the code on the site is not 001's BUSY code. Renaming an item in
-  BUSY makes it a new item here, without its photo.
+  and keep that code; new ones get 1000000 and up. So the code on the site is not 001's BUSY code. An item
+  **renamed in BUSY** keeps its code and photos: the API sends no item number, so `findRenames` in `reader.mjs` pairs one
+  vanished item with one new one when unit and group agree and two of price, stock and a similar name do. If that isn't
+  clear (name, price and stock all changed at once, or several alike items renamed together) it becomes a new item without photo.
+  The log names every rename, new item and item that left. A display name typed in SK-image still wins over BUSY's name.
 - **Items that aren't in 001** leave the site but stay in the database with their photos.
 - **Prices and stock** stay shown or hidden as they were at the switch (`price_visible`, `stock_visible`).
 - **Fields:** the API docs don't list them. If one is missing or renamed, the run stops with `SCHEMA_CHANGED` and says

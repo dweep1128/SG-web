@@ -46,6 +46,9 @@ export async function watch({ env = process.env, dataDir, rounds = Infinity, che
         synced = now;
         lastSync = Date.now();
         log(`${clock()} OK, ${r.rows_changed} changes saved to the website`);
+        for (const { from, to } of r.renamed) log(`         renamed in BUSY, photos kept: "${from}" is now "${to}"`);
+        if (r.new_items.length) log(`         new items: ${r.new_items.join(", ")}`);
+        if (r.gone_items.length) log(`         no longer in BUSY: ${r.gone_items.join(", ")}`);
       }
       problem = null;
       failures = 0;
