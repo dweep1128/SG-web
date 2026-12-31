@@ -343,12 +343,14 @@ async function syncOnce(cfg, { connect, openReader, loadState, exclusions: exclu
 
     if (cfg.job !== "stock") {
       await phase("items", async () => {
-        const exclusions = parseExclusions(exclusionList ?? JSON.parse(readFileSync(EXCLUSIONS_PATH, "utf8")));
+        const listed = exclusionList ?? JSON.parse(readFileSync(EXCLUSIONS_PATH, "utf8"));
+        const exclusions = parseExclusions(listed);
         const lastOk = await store.loadLastSuccessfulItemCounts();
         const codeRows = await busy.pullItemCodes();
+        for (const [code, name] of busy.codesByName?.(listed.names_001 ?? []) ?? []) exclusions.set(code, name);
         const plan = planItems(state, codeRows, cfg.job === "full", exclusions, cfg.priceVerified);
         const items = plan.fetchCodes.length ? await busy.pullItems(plan.fetchCodes) : [];
-        for (const w of exclusionWarnings(exclusions, codeRows, items)) {
+        for (const w of openReader ? [] : exclusionWarnings(exclusions, codeRows, items)) {
           warnings.push(w);
           console.log(`[sync] WARN ${w}`);
         }

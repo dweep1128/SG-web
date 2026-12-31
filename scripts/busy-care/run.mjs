@@ -86,6 +86,8 @@ export async function runCare({ action, env = process.env, dataDir, exclusions, 
   if (action === "test" && run.status === "BUSY_BLOCKED") result.diagnosis = await diagnoseBlock(env.BUSYCARE_BASE || undefined);
   if (action !== "sync" && run.status === "OK") {
     result.photos_not_in_001 = await photosNotIn001(db, matching.notIn001);
+    result.fields_not_used = reader.unusedFields();
+    result.busy_data_status = await reader.syncStatus().catch((err) => err.message);
     result.sample = (await reader.preview()).slice(0, SAMPLE_SIZE);
   }
   return result;

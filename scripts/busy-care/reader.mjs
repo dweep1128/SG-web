@@ -32,7 +32,7 @@ export const STOCK_MAP = {
   stock_qty: { names: ["closing_qty", "closing_quantity", "qty", "quantity", "stock_qty"], type: "number", required: true },
 };
 
-const squash = (name) => name.toLowerCase().replace(/\s+/g, " ").trim();
+const squash = (name) => name.toLowerCase().replace(/\s+/g, ""); // "BRAKE SHOE 160MM" = "Brake Shoe 160 MM"
 
 function convert(value, type, where) {
   if (value === null || value === undefined || value === "") return type === "bool" ? false : null;
@@ -72,7 +72,7 @@ function assertUniqueNames(rows, label) {
 }
 
 /**
- * Gives every BUSY item a website code. Exact name first, then the name ignoring case and extra spaces, but only when
+ * Gives every BUSY item a website code. Exact name first, then the name ignoring case and spaces, but only when
  * that points at one row on each side. Everything else is a new item: a missing photo is better than a wrong one.
  */
 export function assignCodes(state, items) {
@@ -114,9 +114,13 @@ export function createCareReader({ api, company, log = console.log }) {
   let assignment = null;
   let stock = null;
 
+  const unused = {}; // names of the fields the API sends that we don't use, to see what else is there
   async function timed(label, path, map) {
     const started = Date.now();
-    const rows = mapRows(await api.getAll(path, { company: companyCode }), map, label);
+    const raw = await api.getAll(path, { company: companyCode });
+    const rows = mapRows(raw, map, label);
+    const known = new Set(Object.values(map).flatMap((m) => m.names));
+    unused[label] = [...new Set(raw.flatMap((r) => Object.keys(r)))].filter((k) => !known.has(k));
     assertUniqueNames(rows, label);
     stats.timings.push({ label, ms: Date.now() - started, rows: rows.length });
     log(`[busy] ${label}: ${rows.length} rows`);
@@ -179,6 +183,15 @@ export function createCareReader({ api, company, log = console.log }) {
     async preview() {
       const byCode = new Map((stock ?? []).map((s) => [s.busy_code, s.stock_qty]));
       return (items ?? []).map((r) => ({ name: r.busy_name, price: r.sale_price, stock: byCode.get(r.busy_code) ?? 0 })).filter((r) => r.stock > 0);
+    },
+    /** Website codes of the items with these BUSY names. */
+    codesByName(names) {
+      return names.filter((n) => assignment?.codeByName.has(n)).map((n) => [assignment.codeByName.get(n), n]);
+    },
+    unusedFields: () => unused,
+    /** How fresh BUSY's data on the API side is, exactly as the API words it. */
+    async syncStatus() {
+      return api.get("/v1/sync-status", { company: companyCode });
     },
     /** What the name matching did (used for the switch report). */
     matching() {

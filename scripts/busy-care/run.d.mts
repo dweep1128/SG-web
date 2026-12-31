@@ -10,6 +10,8 @@ export type CareResult = {
   matching?: { same_name_kept: number; new_on_site: number; leaving_site: number } | null;
   photos_not_in_001?: string[];
   diagnosis?: string[];
+  fields_not_used?: Record<string, string[]>;
+  busy_data_status?: unknown;
   sample?: { name: string; price: number | null; stock: number }[];
   api_calls?: number;
   api_calls_left_today?: string | null;

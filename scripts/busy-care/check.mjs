@@ -119,13 +119,14 @@ const oldSync = () =>
 const row = (code) => db.busy_items.find((r) => r.busy_code === code);
 
 try {
+  care["sync-status"] = [];
   // 003 has 40 items (codes 1–40). 001 has 20 of them by name plus 2 new ones.
   db.busy_items = Array.from({ length: 40 }, (_, i) => ({
     busy_code: i + 1, busy_name: `PART ${i + 1}`, display_name: i === 9 ? "Nice name" : null, busy_stamp: 1, sale_price: 100, price_visible: true, is_active: true,
     busy_blocked: false, busy_deactivated: false, missing_from_busy: false, exclude_from_catalog: false, stock_qty: 5, stock_visible: true, gst_pct: 18,
   }));
   const before = JSON.stringify(db.busy_items);
-  const names = [...Array.from({ length: 20 }, (_, i) => `PART ${i + 10}`), "NEW A", "NEW B"];
+  const names = [...Array.from({ length: 20 }, (_, i) => `PART ${i + 10}`), "NEW A", "EMPTY"];
   care.items = names.map((name, i) => ({ code: i + 1, name, sale_price: 200 + i, unit: "Pcs" })); // 001's own codes clash with 003's on purpose
   care.stock = names.slice(0, -1).map((name, i) => ({ name, closing_qty: i, closing_value: 1 }));
 
@@ -133,6 +134,7 @@ try {
   assert.equal(r.status, "OK", r.error);
   assert.deepEqual(r.matching, { same_name_kept: 20, new_on_site: 2, leaving_site: 20 });
   assert.deepEqual(r.photos_not_in_001, ["PART 1"]);
+  assert.deepEqual(r.fields_not_used, { items: ["code"], stock: ["closing_value"] });
   assert.deepEqual(r.sample[0], { name: "PART 11", price: 201, stock: 1 }); // out-of-stock PART 10 is not a useful sample
   assert.deepEqual([r.switched, r.prices_shown], [false, true]); // PRICE_VERIFIED=false left on Vercel doesn't hide prices
   assert.equal(JSON.stringify(db.busy_items), before);
@@ -152,6 +154,7 @@ try {
   assert.deepEqual([row(1).is_active, row(1).missing_from_busy], [false, true]); // kept, not shown
   assert.deepEqual([row(NEW_CODE_START).busy_name, row(NEW_CODE_START).stock_qty, row(NEW_CODE_START + 1).stock_qty], ["NEW A", 20, 0]);
   assert.equal(db.busy_items.length, 42);
+  assert.deepEqual([row(NEW_CODE_START).exclude_from_catalog, row(NEW_CODE_START + 1).exclude_from_catalog], [false, true]); // "EMPTY" is on the not-a-part list
   assert.equal((await care1("switch")).status, "ALREADY_SWITCHED");
 
   care.stock[5].closing_qty = 77;
