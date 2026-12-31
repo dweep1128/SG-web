@@ -1,10 +1,11 @@
+# By hand only. The regular sync runs on the fixed-IP server (deploy/sync-server/setup.sh), because the BUSY API accepts
+# our key from one address only and Vercel has none. To go back to Vercel, add a schedule here again:
+#   schedule: [{ cron: "7,22,37,52 * * * *" }]
 # Asks the website to sync with BUSY company 001. The sync itself runs on Vercel (src/app/api/busy-sync), so there are
 # no secrets here. Until the owner has switched the site to 001 it answers NOT_SWITCHED and does nothing.
 name: BUSY sync
 
 on:
-  schedule:
-    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
 
 permissions: {}

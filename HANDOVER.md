@@ -123,9 +123,12 @@ Vercel, so no laptop has to be on. It never writes to BUSY. (Until the switch be
 1. **Test company 001.** Changes nothing. Compare the listed prices and stock with the BUSY screen.
 2. **Switch website to 001.** After this it syncs by itself; **Sync now** runs it at once.
 
-- **Schedule:** `.github/workflows/busy-sync.yml` calls `POST /api/busy-sync` every 15 minutes (GitHub can be late). That
-  address is open but can only start the normal sync, at most once in 10 minutes. GitHub pauses schedules after 60 days
-  without a commit: Actions → BUSY sync → Enable workflow.
+- **Where it runs:** a small Ubuntu server with a fixed IP (AWS Lightsail, Mumbai), every 10 minutes, because the BUSY API
+  accepts the key only from addresses on its allowed list and Vercel has no fixed one. Bharat Busy Care must allow that IP
+  for the key **and** in their Cloudflare. Set up: `deploy/sync-server/setup.sh`. On the server:
+  `sudo skt-sync keys` (enter the four values), `test`, `switch` (once), `sync` (now), `status` (log), `update` (new code).
+- **From the website instead:** the buttons on `/sk-image/sync` and `.github/workflows/busy-sync.yml` run the same sync on
+  Vercel. They only work if Bharat Busy Care allows any address and stops blocking Vercel.
 - **Server location:** `vercel.json` runs the site's functions in Mumbai (`bom1`), close to its customers.
 - **`BUSY_BLOCKED`:** Cloudflare in front of the BUSY API gives servers a browser check they can't pass. Seen from Vercel in the US
   and Mumbai (Dec 2026), while a laptop in India got through. Only Bharat Busy Care can fix it, in their Cloudflare settings.
