@@ -41,7 +41,7 @@ export function listIn(json, label) {
 /** A web page instead of JSON comes from something in front of the API (a firewall): say who sent it and what it says. */
 function describePage(res, text) {
   const words = text.replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
-  return `(not from the API itself; server: ${res.headers.get("server") ?? "unknown"}${res.headers.get("cf-mitigated") ? ", cf-mitigated" : ""}) ${words}`;
+  return `(not from the API itself; server: ${res.headers.get("server") ?? "unknown"}${res.headers.get("cf-mitigated") ? `, cf-mitigated: ${res.headers.get("cf-mitigated")}` : ""}, Ray ID: ${res.headers.get("cf-ray") ?? "none"}, ${indiaTime()} India time) ${words}`;
 }
 
 const statusFor = (http, json) => http === 403 && !json ? "BUSY_BLOCKED" : (http === 401 || http === 403 ? "BUSY_LOGIN_FAILED" : http === 409 ? "BUSY_REFRESHING" : http === 429 ? "RATE_LIMITED" : "BUSY_QUERY_FAILED");
