@@ -126,6 +126,8 @@ Vercel, so no laptop has to be on. It never writes to BUSY. (Until the switch be
 - **Schedule:** `.github/workflows/busy-sync.yml` calls `POST /api/busy-sync` every 15 minutes (GitHub can be late). That
   address is open but can only start the normal sync, at most once in 10 minutes. GitHub pauses schedules after 60 days
   without a commit: Actions → BUSY sync → Enable workflow.
+- **Server location:** `vercel.json` runs the site's functions in Mumbai (`bom1`), close to its customers. From the default US
+  region, Cloudflare in front of the BUSY API answered with a browser check (`BUSY_BLOCKED`, Dec 2026).
 - **Photos and display names** hang on `busy_items.busy_code`, which holds 003's codes. 001 items are matched by **name**
   and keep that code; new ones get 1000000 and up. So the code on the site is not 001's BUSY code. Renaming an item in
   BUSY makes it a new item here, without its photo.
