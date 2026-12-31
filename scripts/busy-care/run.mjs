@@ -4,7 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 import { assertServerSideKey, loadConfig, runSync } from "../busy-sync/index.mjs";
 import { SyncError } from "../busy-sync/busy.mjs";
 import { createSupabaseStore } from "../busy-sync/store.mjs";
-import { createApi } from "./api.mjs";
+import { createApi, diagnoseBlock } from "./api.mjs";
 import { createCareReader } from "./reader.mjs";
 
 const RUN_TAG = "busycare:"; // sync_runs.busy_db of every 001 run
@@ -83,6 +83,7 @@ export async function runCare({ action, env = process.env, dataDir, exclusions, 
     api_calls: api.stats.requests,
     api_calls_left_today: api.stats.dayRemaining,
   };
+  if (action === "test" && run.status === "BUSY_BLOCKED") result.diagnosis = await diagnoseBlock(env.BUSYCARE_BASE || undefined);
   if (action !== "sync" && run.status === "OK") {
     result.photos_not_in_001 = await photosNotIn001(db, matching.notIn001);
     result.sample = (await reader.preview()).slice(0, SAMPLE_SIZE);

@@ -9,6 +9,7 @@ export type CareResult = {
   items?: { in_busy: number; on_site_before: number; on_site_after: number; without_price: number } | null;
   matching?: { same_name_kept: number; new_on_site: number; leaving_site: number } | null;
   photos_not_in_001?: string[];
+  diagnosis?: string[];
   sample?: { name: string; price: number | null; stock: number }[];
   api_calls?: number;
   api_calls_left_today?: string | null;

@@ -63,6 +63,7 @@ export function BusySyncPanel() {
             {HELP[result.status]}
           </p>
           {result.error && <p>{result.error}</p>}
+          {result.diagnosis && <ul>{result.diagnosis.map((d) => <li key={d}>{d}</li>)}</ul>}
           {result.items && result.matching && (
             <ul>
               <li>{n(result.items.in_busy)} items in BUSY 001, {n(result.items.without_price)} without a price</li>
