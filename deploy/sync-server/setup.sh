@@ -43,7 +43,7 @@ touch "$APP/.env"
 chown "$RUN_USER:$RUN_USER" "$BASE/data" "$APP/.env"
 chmod 600 "$APP/.env"
 
-say "Setting the schedule"
+say "Setting up the sync service"
 cat > /usr/local/bin/skt-sync <<'CMD'
 #!/usr/bin/env bash
 # BUSY 001 -> website. sudo skt-sync keys | test | switch | sync | status | update
@@ -66,10 +66,11 @@ case "${1:-}" in
     done
     install -o sktsync -g sktsync -m 600 "$tmp" "$APP/.env"
     rm -f "$tmp"
-    echo "Saved." ;;
-  test | switch | sync) run "$1" ;;
-  status) systemctl list-timers skt-sync.timer --no-pager || true; journalctl -u skt-sync.service -n 40 --no-pager ;;
-  update) git -C "$APP" pull --ff-only ;;
+    systemctl restart skt-sync.service
+    echo "Saved. The sync is running: sudo skt-sync status" ;;
+  test | switch | sync | watch) run "$1" ;;
+  status) systemctl is-active skt-sync.service || true; journalctl -u skt-sync.service -n 40 --no-pager ;;
+  update) git -C "$APP" pull --ff-only; systemctl restart skt-sync.service ;;
   *) echo "Use: sudo skt-sync keys | test | switch | sync | status | update"; exit 1 ;;
 esac
 CMD
@@ -77,27 +78,24 @@ chmod 755 /usr/local/bin/skt-sync
 
 cat > /etc/systemd/system/skt-sync.service <<'UNIT'
 [Unit]
-Description=BUSY 001 to website sync
+Description=BUSY 001 to website sync (checks every minute)
 Wants=network-online.target
 After=network-online.target
+StartLimitIntervalSec=0
 
 [Service]
-Type=oneshot
-ExecStart=/usr/local/bin/skt-sync sync
-TimeoutStartSec=300
-UNIT
-cat > /etc/systemd/system/skt-sync.timer <<'UNIT'
-[Unit]
-Description=Run the BUSY 001 sync every 10 minutes
-
-[Timer]
-OnCalendar=*:0/10
+ExecStart=/usr/local/bin/skt-sync watch
+Restart=always
+RestartSec=60
 
 [Install]
-WantedBy=timers.target
+WantedBy=multi-user.target
 UNIT
+systemctl disable --now skt-sync.timer >/dev/null 2>&1 || true # earlier versions ran on a timer
+rm -f /etc/systemd/system/skt-sync.timer
 systemctl daemon-reload
-systemctl enable --now skt-sync.timer >/dev/null 2>&1
+systemctl enable skt-sync.service >/dev/null 2>&1
+if [ -s "$APP/.env" ]; then systemctl restart skt-sync.service; fi # without keys it starts after "skt-sync keys"
 
 say "Done"
 echo "This server's address, to be allowed by Bharat Busy Care:"

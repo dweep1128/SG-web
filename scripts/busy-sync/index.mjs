@@ -283,7 +283,7 @@ export async function runSync(cfg, deps) {
   }
 }
 
-async function syncOnce(cfg, { connect, openReader, loadState, exclusions: exclusionList } = {}, lock) {
+async function syncOnce(cfg, { connect, openReader, loadState, exclusions: exclusionList, log = console.log } = {}, lock) {
   const startedAt = new Date();
   const localStore = createLocalStore(cfg.dataDir);
   const phasesMs = {};
@@ -300,7 +300,7 @@ async function syncOnce(cfg, { connect, openReader, loadState, exclusions: exclu
   let store = null;
   let conn = null;
   let busy = null;
-  console.log(`[sync] ${cfg.job} ${cfg.dryRun ? "DRY-RUN (local files only)" : "LIVE"} — PRICE_VERIFIED=${cfg.priceVerified} STOCK_VERIFIED=${cfg.stockVerified}`);
+  log(`[sync] ${cfg.job} ${cfg.dryRun ? "DRY-RUN (local files only)" : "LIVE"} — PRICE_VERIFIED=${cfg.priceVerified} STOCK_VERIFIED=${cfg.stockVerified}`);
 
   // A run stuck past the deadline (a hang no timeout caught) records TIMEOUT, frees the lock and exits the process,
   // so the next scheduled run starts clean. Under the n8n runner the supervisor restarts it.

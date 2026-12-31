@@ -35,7 +35,7 @@ async function photosNotIn001(db, notIn001) {
  * minGapMs: "sync" only — skip if another run started less than this long ago. Claimed in the database in one step, so
  *           many calls at once still start one run.
  */
-export async function runCare({ action, env = process.env, dataDir, exclusions, minGapMs = 0 }) {
+export async function runCare({ action, env = process.env, dataDir, exclusions, minGapMs = 0, log = console.log }) {
   if (!ACTIONS.includes(action)) throw new SyncError("CONFIG_ERROR", `Unknown action. Use ${ACTIONS.join(", ")}.`);
   const live = action !== "test";
   const cfg = {
@@ -60,7 +60,7 @@ export async function runCare({ action, env = process.env, dataDir, exclusions, 
   }
 
   const api = createApi({ keyId: env.BUSYCARE_KEY_ID, secret: env.BUSYCARE_SECRET, base: env.BUSYCARE_BASE || undefined });
-  const reader = createCareReader({ api, company: env.BUSYCARE_COMPANY });
+  const reader = createCareReader({ api, company: env.BUSYCARE_COMPANY, log });
   const state = await (await createSupabaseStore(cfg)).loadItemState();
   // The site keeps showing (or hiding) prices and stock as it does now. PRICE_VERIFIED / STOCK_VERIFIED are ignored
   // here: old copies of them are still set on Vercel and would silently hide everything.
@@ -68,7 +68,7 @@ export async function runCare({ action, env = process.env, dataDir, exclusions, 
   cfg.priceVerified = shown("price_visible");
   cfg.stockVerified = shown("stock_visible");
 
-  const run = await runSync(cfg, { openReader: () => reader, loadState: async () => state, exclusions });
+  const run = await runSync(cfg, { openReader: () => reader, loadState: async () => state, exclusions, log });
   const items = run.counts?.items;
   const matching = reader.matching();
   const result = {

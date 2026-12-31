@@ -123,10 +123,16 @@ Vercel, so no laptop has to be on. It never writes to BUSY. (Until the switch be
 1. **Test company 001.** Changes nothing. Compare the listed prices and stock with the BUSY screen.
 2. **Switch website to 001.** After this it syncs by itself; **Sync now** runs it at once.
 
-- **Where it runs:** a small Ubuntu server with a fixed IP (AWS Lightsail, Mumbai), every 10 minutes, because the BUSY API
+- **Where it runs:** a small Ubuntu server with a fixed IP (AWS, Mumbai), because the BUSY API
   accepts the key only from addresses on its allowed list and Vercel has no fixed one. Bharat Busy Care must allow that IP
   for the key **and** in their Cloudflare. Set up: `deploy/sync-server/setup.sh`. On the server:
   `sudo skt-sync keys` (enter the four values), `test`, `switch` (once), `sync` (now), `status` (log), `update` (new code).
+- **How often:** `scripts/busy-care/watch.mjs` keeps running. Every minute it asks the API when BUSY last changed (1 call) and
+  syncs (7 calls) only if it did, plus once every 10 minutes regardless. The API has no push. Bills reach the API only when
+  Bharat Busy Care's own sync picks them up, so that delay comes on top. Under 1,000 calls left in a day it drops to the
+  10-minute sync; after errors it waits longer each time, up to 10 minutes.
+- **Until the server exists** it runs on the developer's laptop, in the project folder:
+  `node --dns-result-order=ipv6first scripts/busy-care/sync.mjs watch`
 - **From the website instead:** the buttons on `/sk-image/sync` and `.github/workflows/busy-sync.yml` run the same sync on
   Vercel. They only work if Bharat Busy Care allows any address and stops blocking Vercel.
 - **Server location:** `vercel.json` runs the site's functions in Mumbai (`bom1`), close to its customers.

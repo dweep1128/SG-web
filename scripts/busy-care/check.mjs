@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildQuery, indiaTime, listIn, sign } from "./api.mjs";
 import { runCare } from "./run.mjs";
+import { watch } from "./watch.mjs";
 import { assignCodes, ITEM_MAP, mapRows, NEW_CODE_START, STOCK_MAP } from "./reader.mjs";
 
 const status = (fn) => {
@@ -64,9 +65,12 @@ const careServer = createServer((req, res) => {
   if (h["x-signature"] !== good || nonces.has(h["x-nonce"])) return reply(res, 401, { ok: false, error: "bad_signature" });
   nonces.add(h["x-nonce"]);
   const p = new URLSearchParams(q);
+  care.calls = (care.calls ?? 0) + 1;
+  if (care.down) return reply(res, 500, { ok: false, error: "down" });
   if (path === "/v1/companies") return reply(res, 200, { ok: true, companies: care.companies });
   if (p.get("company") !== "C1") return reply(res, 403, { ok: false, error: "not_allowed" });
   if (care.busyOnce) return (care.busyOnce = false), reply(res, 409, { ok: false, error: "refreshing" }, { "retry-after": "1" });
+  if (path === "/v1/sync-status" && care.status) return reply(res, 200, { ok: true, ...care.status, server_time: String(Math.random()) }, { "x-day-remaining": care.left ?? "9000" });
   const list = care[path.slice(4)];
   const page = Number(p.get("page"));
   reply(res, 200, { ok: true, rows: list.slice((page - 1) * PAGE, page * PAGE), ...(list.length > page * PAGE && { next_page: page + 1 }) }, { "x-day-remaining": "900" });
@@ -168,6 +172,47 @@ try {
   const burst = [];
   for (let i = 0; i < 5; i++) burst.push(care1("sync", {}, { minGapMs: 600_000 }));
   assert.deepEqual((await Promise.all(burst)).map((x) => x.status).sort(), ["OK", "SKIPPED", "SKIPPED", "SKIPPED", "SKIPPED"]);
+
+  // watch: syncs at the start, then only when BUSY's change time moves
+  const runs = () => db.sync_runs.length;
+  const watching = async (rounds, atRound = {}, opts = {}) => {
+    const lines = [];
+    const from = runs();
+    const seen = [];
+    const steps = Object.entries(atRound).map(([ms, fn]) => setTimeout(() => (seen.push(runs() - from), fn()), Number(ms)));
+    await watch({ env: ENV, dataDir: dir, rounds, checkEvery: 150, log: (l) => lines.push(l), ...opts });
+    steps.forEach(clearTimeout);
+    return { lines, seen, synced: runs() - from };
+  };
+  care.status = { last_voucher_change: "t1", last_masters_refresh: "m1" };
+  let w = await watching(4);
+  assert.equal(w.synced, 1); // nothing changed in BUSY: only the first round synced
+  w = await watching(12, { 700: () => { care.stock[5].closing_qty = 70; care.status.last_voucher_change = "t2"; } });
+  assert.deepEqual([w.seen, w.synced, row(15).stock_qty], [[1], 2, 70]);
+  assert.match(w.lines.at(-1), /OK, 1 changes/);
+  w = await watching(12, { 700: () => { care.items[3].sale_price = 998; care.status.last_masters_refresh = "m2"; } });
+  assert.deepEqual([w.synced, row(13).sale_price], [2, 998]);
+  assert.equal((await watching(3, {}, { fullEvery: 0 })).synced, 3); // the regular sync doesn't need a change
+  care.left = "500"; // few calls left today: no minute checks
+  care.calls = 0;
+  w = await watching(2);
+  const firstRound = care.calls;
+  care.calls = 0;
+  await watching(6);
+  assert.equal(care.calls, firstRound);
+  care.left = undefined;
+  care.status = { state: "ok" }; // the change times disappear from the API
+  w = await watching(4);
+  assert.deepEqual([w.synced, w.lines.filter((l) => /NOTE/.test(l)).length], [1, 1]);
+  care.status = { last_voucher_change: "t3", last_masters_refresh: "m3" };
+  care.down = true; // an outage: said once, waits longer each time, then carries on
+  const began = Date.now();
+  w = await watching(4, { 800: () => { care.down = false; } });
+  assert.ok(Date.now() - began > 1000);
+  assert.deepEqual([w.lines.filter((l) => /PROBLEM/.test(l)).length, w.synced], [1, 1]);
+  assert.match(w.lines.at(-1), /OK/);
+  await assert.rejects(watch({ env: { ...ENV, BUSYCARE_SECRET: "" }, dataDir: dir, rounds: 1, log: () => {} }), /not set/);
+  care.status = null;
 
   const good = JSON.stringify(db.busy_items);
   assert.equal((await care1("sync", { BUSYCARE_COMPANY: "C9" })).status, "WRONG_DATABASE");
