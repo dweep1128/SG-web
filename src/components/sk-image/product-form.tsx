@@ -166,7 +166,7 @@ export function BusyItemForm({ item }: { item: BusyEditable }) {
     setSaving(true);
     const { error } = await browserSupabase()
       .from("busy_items")
-      .update({ description: text("description").slice(0, MAX_DESCRIPTION) || null, hidden: fd.get("visible") !== "on" })
+      .update({ description: text("description").slice(0, MAX_DESCRIPTION) || null })
       .eq("busy_code", item.busy_code);
     setSaving(false);
     if (error) {
@@ -181,11 +181,6 @@ export function BusyItemForm({ item }: { item: BusyEditable }) {
   return (
     <form className="sk-form" onSubmit={onSubmit}>
       <Textarea id="bf-description" name="description" label="Description" maxLength={MAX_DESCRIPTION} defaultValue={item.description ?? ""} />
-      <label className="toggle sk-toggle">
-        <input type="checkbox" name="visible" defaultChecked={!item.hidden} className="visually-hidden" />
-        <span className="toggle__track" aria-hidden="true" />
-        Visible on website
-      </label>
       {error && <p className="sk-form__error" role="alert">{error}</p>}
       <Button type="submit" variant="primary" size="lg" block disabled={saving}>{saving ? "Saving…" : "Save"}</Button>
     </form>

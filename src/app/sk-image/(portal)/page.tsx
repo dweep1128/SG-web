@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Pagination } from "@/components/catalog-view";
 import { PartImage } from "@/components/part-image";
+import { HideButton } from "@/components/sk-image/hide-button";
 import { SearchInput } from "@/components/sk-image/search-input";
 import { DisplayNameInput } from "@/components/sk-image/display-name-input";
 import { SyncHealth } from "@/components/sk-image/sync-health";
@@ -62,6 +63,8 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
           <strong>{(withPhoto.count ?? 0).toLocaleString("en-IN")}</strong> of <strong>{(all.count ?? 0).toLocaleString("en-IN")}</strong> products have photos · <strong>{(noName.count ?? 0).toLocaleString("en-IN")}</strong> missing a display name
         </p>
         <SyncHealth />
+        {/* A plain <a>: this is a file download, not a page to route to or prefetch. */}
+        <a className="btn btn--primary sk-photo-list" href="/api/sk-image/missing-photos" download>Download photo list (PDF)</a>
       </div>
 
       <SearchInput defaultValue={q} />
@@ -108,6 +111,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                       {!r.primary_image_url && <Badge tone="low">No photo</Badge>}
                     </div>
                   )}
+                  <HideButton source={r.source} productKey={r.product_key} hidden={r.hidden} block />
                 </div>
               </article>
             </li>

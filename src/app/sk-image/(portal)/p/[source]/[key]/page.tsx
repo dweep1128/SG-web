@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
 import { DisplayNameInput } from "@/components/sk-image/display-name-input";
+import { HideButton } from "@/components/sk-image/hide-button";
 import { PhotoManager } from "@/components/sk-image/photo-manager";
-import { BusyItemForm, ToggleActive, type BusyEditable } from "@/components/sk-image/product-form";
+import { BusyItemForm, type BusyEditable } from "@/components/sk-image/product-form";
 import { ButtonLink } from "@/components/ui";
 import { formatPrice, getDisplayName, partHref, updatedAgo } from "@/lib/catalog-types";
 import { isProductRef, type ManualProduct, type Media } from "@/lib/sk-image";
@@ -31,9 +32,14 @@ export default async function ProductPage({ params }: Props) {
   const manual = source === "manual" ? (product.data as ManualProduct) : null;
   const name = getDisplayName(busy ?? manual!);
   const sourceName = busy ? busy.busy_name : manual!.name;
+  const hidden = busy ? busy.hidden : !manual!.is_active;
 
   return (
     <div className="shell page">
+      <div className="sk-visibility">
+        <span>{hidden ? "Hidden from the website" : "Showing on the website"}</span>
+        <HideButton source={source} productKey={key} hidden={hidden} />
+      </div>
       <DisplayNameInput id="dn-photo" source={source} productKey={key} value={(busy ?? manual!).display_name} sourceName={sourceName} />
       <PhotoManager
         source={source}
@@ -60,7 +66,6 @@ export default async function ProductPage({ params }: Props) {
         ) : (
           <div className="sk-row__actions">
             <ButtonLink href={`/sk-image/add?edit=${key}`} variant="primary">Edit details</ButtonLink>
-            <ToggleActive id={manual!.id} active={manual!.is_active} />
           </div>
         )}
       </section>

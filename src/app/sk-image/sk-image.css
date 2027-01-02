@@ -181,3 +181,9 @@ body:has(.sk) > .site-header, body:has(.sk) > .site-footer { display: none; }
   .ord-party__wide { grid-column: 1 / -1; }
 }
 @media (min-width: 1000px) { .ord-cols { grid-template-columns: minmax(0, 1.8fr) minmax(300px, 1fr); align-items: start; } }
+
+/* Controls inside a product card sit above the card's stretched link. */
+.part-card .sk-dn, .part-card .sk-hide { position: relative; z-index: 1; }
+.part-card .sk-hide { min-height: 44px; margin-top: auto; }
+.sk-photo-list { justify-self: start; min-height: 44px; margin-top: 8px; }
+.sk-visibility { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; font-weight: 700; }

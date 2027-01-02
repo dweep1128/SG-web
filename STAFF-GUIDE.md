@@ -30,6 +30,14 @@ Tip: add it to your home screen (Chrome: ⋮ → *Add to Home screen*; Safari: S
 
 The line at the top tells you how many products have photos.
 
+## Hide an item from the website
+Tap **Hide from website** under the item (also at the top of its page). Photos and details are kept.
+To bring it back: tap **Hidden** under the search box, then **Show on website**.
+
+## Print the list of items without photos
+Tap **Download photo list (PDF)** at the top of **Photos**. It lists every visible item that has no photo, with its
+BUSY code. Download it again any time for an up-to-date list.
+
 ## Take photos
 1. Open the product and tap **Add photo**.
 2. Tap **Take photo**. The first time, your phone asks to use the camera — tap **Allow**.
